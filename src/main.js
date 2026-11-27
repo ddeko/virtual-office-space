@@ -9,7 +9,7 @@ import { buildCharacter, randomLook } from "./character.js";
 import { ACTION_LABEL, CATALOG, D, W, boatMesh, bobberMesh, buildItem, defaultLayout, floorColor, geom, rodMesh, rowOars } from "./furniture.js";
 import { createBeach, waveY } from "./beach.js";
 import { INK, disposeTree, toon } from "./kit.js";
-import { connect } from "./net.js";
+import { SOLO, connect } from "./net.js";
 import { findPath, freeSpot, makeGrid } from "./path.js";
 import * as ui from "./ui.js";
 
@@ -410,6 +410,8 @@ const net = connect(session, {
     ui.toast(m.text);
   },
 });
+
+if (SOLO) ui.setSolo();
 
 const sayAndSend = (text) => {
   say(me.tag, text);

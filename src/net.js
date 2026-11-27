@@ -3,7 +3,11 @@
 // eslint-disable-next-line no-undef
 const WS_BASE = (typeof OFFICE_WS_URL !== "undefined" && OFFICE_WS_URL) || `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
 
+// OFFICE_WS_URL=off builds a solo site: no server, nobody else around (used while multiplayer is shut down)
+export const SOLO = WS_BASE === "off";
+
 export function connect(session, on) {
+  if (SOLO) return { send: () => false };
   let ws;
   const open = () => {
     ws = new WebSocket(`${WS_BASE}/ws?s=${encodeURIComponent(session)}`);

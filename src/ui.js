@@ -26,6 +26,10 @@ export function setPrompt(text) {
 
 export const setOnline = (n) => ($("#online").textContent = n ? `${n} online` : "reconnecting…");
 export const setSession = (s) => ($("#session").textContent = `🚪 ${s}`);
+export function setSolo() {
+  $("#online").textContent = "🏝️ solo";
+  $("#session").hidden = $("#btn-invite").hidden = true;
+}
 export const setView = (v) => ($("#btn-view .lbl").textContent = v === "iso" ? " Iso" : " 3rd person");
 const touch = matchMedia("(pointer: coarse)").matches;
 if (touch) $("#chat input").placeholder = "Tap to chat…";

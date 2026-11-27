@@ -1,6 +1,8 @@
 // Static build for hosts like Vercel: bundles index.html + JS/CSS into dist/.
 // Vercel can't run the WebSocket server, so point the client at wherever server.ts runs:
 //   OFFICE_WS_URL=wss://your-office.up.railway.app bun run build
+// or build a solo site with no multiplayer at all:
+//   OFFICE_WS_URL=off bun run build
 const wsUrl = process.env.OFFICE_WS_URL || "";
 if (!wsUrl) console.warn("OFFICE_WS_URL not set: the site will look for the WebSocket server on its own domain.");
 
