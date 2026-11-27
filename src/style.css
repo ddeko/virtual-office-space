@@ -15,7 +15,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #e9e4ff; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #bfe9f7; }
 button, input { font: inherit; color: inherit; }
 kbd {
   font-family: inherit; font-size: 0.75em; font-weight: 600;
@@ -112,9 +112,44 @@ span.chip { cursor: default; background: #d7f5dd; }
   border: solid var(--ink); border-width: 0 2.5px 2.5px 0; transform: translateX(-50%) rotate(45deg);
 }
 @keyframes bubble { from { transform: scale(0.3); opacity: 0; } }
-.marker { font-size: 26px; filter: drop-shadow(2px 2px 0 var(--ink)); }
-.marker span { display: inline-block; animation: bob 1.6s ease-in-out infinite; } /* never animate .marker itself: CSS2DRenderer positions it via transform */
-@keyframes bob { 50% { transform: translateY(-8px) rotate(6deg); } }
+/* floating station badges. Never animate .marker itself: CSS2DRenderer positions it via transform */
+.marker .mk {
+  --c: var(--yellow);
+  display: grid; justify-items: center; gap: 5px; transform-origin: 50% 100%;
+  animation: bob 2.4s ease-in-out infinite; transition: scale 0.25s cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+.marker i {
+  position: relative; display: grid; place-items: center; width: 40px; height: 40px;
+  font-style: normal; line-height: 0;
+  background: radial-gradient(circle at 35% 30%, #fff 0 55%, color-mix(in srgb, var(--c) 35%, #fff) 100%);
+  border: 2.5px solid var(--ink); border-radius: 50%;
+  box-shadow: 0 3px 0 var(--ink), inset 0 -3px 0 color-mix(in srgb, var(--c) 60%, #fff);
+}
+/* little tail pointing down at the station */
+.marker i::after {
+  content: ""; position: absolute; left: 50%; bottom: -8px; width: 9px; height: 9px; background: #fff;
+  border: solid var(--ink); border-width: 0 2.5px 2.5px 0; transform: translateX(-50%) rotate(45deg);
+}
+/* soft ping ring */
+.marker i::before {
+  content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 3px solid var(--c);
+  animation: ping 2.4s ease-out infinite; pointer-events: none;
+}
+.marker b {
+  font-size: 12px; font-weight: 700; white-space: nowrap; color: var(--ink);
+  background: color-mix(in srgb, var(--c) 55%, #fff); border: 2px solid var(--ink); border-radius: 999px;
+  padding: 1px 9px; box-shadow: 0 2px 0 var(--ink);
+  opacity: 0; translate: 0 6px; scale: 0.8; transition: opacity 0.2s, translate 0.25s, scale 0.25s;
+}
+.marker b:empty { display: none; }
+.marker.near .mk { scale: 1.15; animation-duration: 1.2s; }
+.marker.near b { opacity: 1; translate: 0 0; scale: 1; }
+.marker i svg { width: 24px; height: 24px; }
+.marker.small i { width: 32px; height: 32px; }
+.marker.small i svg { width: 19px; height: 19px; }
+.marker.gone { visibility: hidden; }
+@keyframes bob { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-7px) rotate(2deg); } }
+@keyframes ping { 0% { transform: scale(0.9); opacity: 0.9; } 70%, 100% { transform: scale(1.6); opacity: 0; } }
 
 /* ---------- panels ---------- */
 .panel {

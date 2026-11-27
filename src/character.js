@@ -112,7 +112,7 @@ export function buildCharacter(rawLook) {
   const arms = [-1, 1].map((s) => {
     const sh = put(body, new THREE.Group(), s * 0.25, 0.62, 0);
     put(sh, mesh(new THREE.CapsuleGeometry(0.06, 0.14, 4, 10), L.shirt), 0, -0.1, 0);
-    put(sh, ball(0.065, L.skin), 0, -0.22, 0);
+    sh.userData.hand = put(sh, ball(0.065, L.skin), 0, -0.22, 0);
     return sh;
   });
 
@@ -136,14 +136,17 @@ export function buildCharacter(rawLook) {
     const k = 1 - Math.exp(-dt * 14);
     const walking = anim === "walk" || anim === "run";
     if (walking) phase += dt * (anim === "run" ? 15 : 10);
+    const row = anim === "row";
+    if (row) phase += dt * 5.5;
     const sw = walking ? Math.sin(phase) : 0;
-    const sit = anim === "sit", dance = anim === "dance", wave = anim === "wave";
+    const sit = anim === "sit" || row, dance = anim === "dance", wave = anim === "wave";
 
     legs.forEach((l, i) => damp(l.rotation, "x", sit ? -1.45 : (i ? -sw : sw) * 0.75, k));
     arms.forEach((a, i) => {
       const s = i ? 1 : -1;
-      damp(a.rotation, "x", sit ? -0.5 : (i ? sw : -sw) * 0.65, k);
-      let z = s * 0.15;
+      // rowing: push the handles out and up, then pull them back down to the lap
+      damp(a.rotation, "x", row ? -1.0 - Math.sin(phase) * 0.45 : sit ? -0.5 : (i ? sw : -sw) * 0.65, row ? k * 2 : k);
+      let z = row ? -s * 0.5 : s * 0.15; // hands in toward the oar handles
       if (dance) z = s * (1.4 + Math.sin(t * 9 + i * Math.PI) * 0.9);
       if (wave && i) z = 2.6 + Math.sin(t * 14) * 0.35;
       damp(a.rotation, "z", z, k);
@@ -151,6 +154,7 @@ export function buildCharacter(rawLook) {
     const bob = walking ? Math.abs(Math.sin(phase)) * 0.06 : dance ? Math.abs(Math.sin(t * 9)) * 0.12 : 0;
     damp(body.position, "y", (sit ? 0.17 : 0) + bob, k * 1.5);
     damp(body.rotation, "y", dance ? Math.sin(t * 4.5) * 0.5 : 0, k);
+    damp(body.rotation, "x", row ? Math.sin(phase) * -0.18 : 0, k * 2);
     damp(head.rotation, "z", walking ? sw * 0.06 : dance ? Math.sin(t * 9) * 0.15 : 0, k);
 
     squash = Math.max(0, squash - dt * 4);
@@ -163,5 +167,5 @@ export function buildCharacter(rawLook) {
     if (blink < -0.12) blink = 1.5 + Math.random() * 4;
   }
 
-  return { root, update, land: () => (squash = 1), look: L };
+  return { root, update, land: () => (squash = 1), look: L, hands: arms.map((a) => a.userData.hand) };
 }

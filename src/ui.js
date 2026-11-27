@@ -156,7 +156,7 @@ export function chatLine(name, text) {
 }
 
 // ---------- build panel ----------
-const CATS = { build: "🧱 Build", office: "🖥️ Office", lounge: "🛋️ Lounge", decor: "🪴 Decor", portfolio: "📁 Portfolio" };
+const CATS = { build: "🧱 Build", office: "🖥️ Office", lounge: "🛋️ Lounge", decor: "🪴 Decor", beach: "🏖️ Beach", portfolio: "📁 Portfolio" };
 
 export function initBuild(act) {
   const panel = $("#build");

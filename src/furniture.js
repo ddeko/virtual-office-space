@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { LOOK, buildCharacter } from "./character.js";
-import { FONT, INK, ball, box, canvasMat, cone, cyl, flat, mesh, plane, put, rnd, shade, signMat } from "./kit.js";
+import { FONT, INK, ball, box, canvasMat, cone, cyl, flat, mesh, plane, put, rnd, shade, signMat, toon } from "./kit.js";
 import { PROFILE } from "./data.js";
 
 export const W = 24, D = 18;
@@ -45,6 +45,24 @@ const boardMat = () =>
     }
   }, "whiteboard");
 
+const glassMat = () =>
+  canvasMat(128, 128, (g, w, h) => {
+    const grd = g.createLinearGradient(0, 0, 0, h);
+    grd.addColorStop(0, "rgba(150,220,255,0.6)");
+    grd.addColorStop(1, "rgba(220,250,255,0.45)");
+    g.fillStyle = grd;
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = "rgba(255,255,255,0.75)";
+    for (const [x, t] of [[20, 18], [52, 8]]) {
+      g.beginPath();
+      g.moveTo(x, h);
+      g.lineTo(x + t, h);
+      g.lineTo(x + t + 60, 0);
+      g.lineTo(x + 60, 0);
+      g.fill();
+    }
+  }, "glass");
+
 const arcadeMat = () =>
   canvasMat(128, 128, (g) => {
     g.fillStyle = "#1c1630";
@@ -58,27 +76,185 @@ const arcadeMat = () =>
     for (let i = 0; i < 5; i++) g.fillRect(18 + i * 20, 90, 12, 12);
   }, "arcade");
 
+// palm frond: a long arched strip folded along its spine, with a zig-zag edge for the leaflets
+function frondGeo(len, droop) {
+  const N = 18, pos = [], idx = [];
+  for (let i = 0; i <= N; i++) {
+    const u = i / N;
+    const w = 0.34 * Math.pow(Math.sin(Math.PI * Math.min(1, u * 1.05)), 0.6) * (i % 2 ? 1 : 0.62) + 0.01;
+    const y = 0.38 * u - droop * u * u; // rise then droop
+    const z = u * len;
+    pos.push(-w, y - w * 0.35, z, 0, y + 0.02, z, w, y - w * 0.35, z);
+    if (i) {
+      const a = (i - 1) * 3, b = i * 3;
+      idx.push(a, b, a + 1, a + 1, b, b + 1, a + 1, b + 1, a + 2, a + 2, b + 1, b + 2);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// little rowboat: also drawn under anyone who's out boating. Local y = 0 is the waterline.
+function hullShape(k) {
+  // top view, bow at +z: pointed front, rounded stern
+  const sh = new THREE.Shape();
+  sh.moveTo(0, -1.0 * k); // shape y → world -z after rotateX(-90°), so -1 here is the bow
+  sh.quadraticCurveTo(0.52 * k, -0.55 * k, 0.48 * k, 0.25 * k);
+  sh.quadraticCurveTo(0.44 * k, 0.8 * k, 0, 0.8 * k);
+  sh.quadraticCurveTo(-0.44 * k, 0.8 * k, -0.48 * k, 0.25 * k);
+  sh.quadraticCurveTo(-0.52 * k, -0.55 * k, 0, -1.0 * k);
+  return sh;
+}
+function slab(shape, depth, color) {
+  const geo = new THREE.ExtrudeGeometry(shape, { depth, curveSegments: 14, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 1 });
+  geo.rotateX(-Math.PI / 2);
+  return mesh(geo, color);
+}
+export function boatMesh(c = "#ff8a7a") {
+  const g = G();
+  // keel (narrower, under water) + walls (a ring) + wooden floor that hides the water inside
+  put(g, slab(hullShape(0.86), 0.16, shade(c, -0.3)), 0, -0.16, 0);
+  const wall = hullShape(1);
+  wall.holes.push(hullShape(0.86));
+  put(g, slab(wall, 0.3, c), 0, -0.04, 0);
+  put(g, slab(hullShape(0.88), 0.03, "#c99a62"), 0, 0.02, 0);
+  // white gunwale stripe on top
+  const rim = hullShape(1.02);
+  rim.holes.push(hullShape(0.9));
+  put(g, slab(rim, 0.04, "#f4f1ea"), 0, 0.26, 0);
+  // seats
+  put(g, box(0.86, 0.05, 0.22, "#e0b07a"), 0, 0.2, 0.05);
+  put(g, box(0.62, 0.05, 0.2, "#e0b07a"), 0, 0.2, -0.5);
+  // oars: each runs from the rower's hand, through its oarlock, out to the blade (see rowOars)
+  g.userData.oars = [-1, 1].map((s) => {
+    put(g, cyl(0.03, 0.03, 0.08, "#3a3350", 6), s * 0.5, 0.3, 0.1);
+    const oar = put(g, G());
+    put(oar, cyl(0.022, 0.022, OAR, "#c99a62", 6), 0, 0, 0);
+    put(oar, cyl(0.03, 0.03, 0.14, "#8a5a32", 6), 0, -OAR / 2 + 0.07, 0); // grip
+    put(oar, box(0.03, 0.34, 0.13, "#c99a62", 0.02), 0, OAR / 2 - 0.15, 0);
+    oar.userData = { s, lock: new THREE.Vector3(s * 0.5, 0.33, 0.1) };
+    placeOar(oar, new THREE.Vector3(s * 0.15, 0.36, 0.3)); // parked: handles resting inside
+    return oar;
+  });
+  return g;
+}
+
+// lay an oar from the hand (boat-local point) through its oarlock
+const OAR = 1.6, UP = new THREE.Vector3(0, 1, 0), tmpD = new THREE.Vector3(), tmpH = new THREE.Vector3();
+function placeOar(oar, hand) {
+  tmpD.copy(oar.userData.lock).sub(hand).normalize();
+  oar.quaternion.setFromUnitVectors(UP, tmpD);
+  oar.position.copy(hand).addScaledVector(tmpD, OAR / 2 - 0.06);
+}
+// the rower's hands drive the oars: as the hands move, the blades lever through the water and out
+export function rowOars(boat, char) {
+  char.root.updateWorldMatrix(true, true);
+  boat.updateWorldMatrix(true, false);
+  for (const oar of boat.userData.oars || []) {
+    char.hands[oar.userData.s > 0 ? 1 : 0].getWorldPosition(tmpH);
+    placeOar(oar, boat.worldToLocal(tmpH));
+  }
+}
+
+// fishing rod held in the right hand
+export function rodMesh() {
+  const g = G();
+  const rod = put(g, G(), 0.26, 0.48, 0.12, -0.9, 0, 0);
+  put(rod, cyl(0.015, 0.025, 1.5, "#6e4527", 6), 0, 0.75, 0);
+  put(rod, cyl(0.05, 0.05, 0.05, "#3a3350", 10), 0, 0.15, 0.05, 0, 0, Math.PI / 2);
+  g.userData.tip = put(rod, ball(0.025, "#ff5a5a", 6), 0, 1.5, 0);
+  return g;
+}
+export function bobberMesh() {
+  const g = G();
+  put(g, ball(0.08, "#ff5a5a", 12), 0, 0.03, 0);
+  put(g, ball(0.08, "#ffffff", 12), 0, -0.01, 0).scale.y = 0.6;
+  put(g, cyl(0.008, 0.008, 0.12, INK, 4), 0, 0.13, 0);
+  return g;
+}
+
 export const CATALOG = Object.assign(Object.create(null), {
   // ---------- structure ----------
   wall: {
-    name: "Wall", icon: "🧱", w: 1, d: 1, color: "#f6f1ff", box: [1, 0.2, 0.4], fade: true, cat: "build",
+    name: "Wall", icon: "🧱", w: 1, d: 1, color: "#fffaf2", box: [1, 0.2, 0.4], fade: true, cat: "build",
     build(c) {
       const g = G();
       put(g, box(1, 2.4, 0.2, c, 0.02), 0, 1.2, 0.4);
-      put(g, box(1.02, 0.12, 0.22, shade(c, -0.25), 0.02), 0, 0.06, 0.4);
-      put(g, box(1.02, 0.06, 0.24, shade(c, -0.1), 0.02), 0, 2.42, 0.4);
+      put(g, box(1, 0.14, 0.23, "#7fcfc9", 0.02), 0, 0.07, 0.4);
+      put(g, box(1, 0.07, 0.25, shade(c, -0.06), 0.02), 0, 2.42, 0.4);
       return g;
     },
   },
   window: {
-    name: "Window", icon: "🪟", w: 1, d: 1, color: "#f6f1ff", box: [1, 0.2, 0.4], fade: true, cat: "build",
+    name: "Window", icon: "🪟", w: 1, d: 1, color: "#fffaf2", box: [1, 0.2, 0.4], fade: true, cat: "build",
     build(c) {
       const g = G();
       put(g, box(1, 0.9, 0.2, c, 0.02), 0, 0.45, 0.4);
       put(g, box(1, 0.5, 0.2, c, 0.02), 0, 2.15, 0.4);
-      put(g, plane(1, 1, flat("#bfe6ff", 0.45)), 0, 1.4, 0.4);
+      put(g, box(1, 0.14, 0.23, "#7fcfc9", 0.02), 0, 0.07, 0.4);
+      put(g, box(1, 0.07, 0.25, shade(c, -0.06), 0.02), 0, 2.42, 0.4);
+      put(g, plane(0.94, 1, glassMat()), 0, 1.4, 0.4);
       for (const x of [-0.47, 0, 0.47]) put(g, box(0.06, 1, 0.22, "#ffffff", 0.01), x, 1.4, 0.4);
-      put(g, box(1.02, 0.07, 0.3, "#ffffff", 0.02), 0, 0.92, 0.42);
+      put(g, box(0.98, 0.07, 0.3, "#ffffff", 0.02), 0, 0.92, 0.42);
+      return g;
+    },
+  },
+  // fills the little square where two outer walls meet (rot picks the corner)
+  post: {
+    name: "Corner post", icon: "◾", w: 1, d: 1, color: "#fffaf2", box: [0.01, 0.01], solid: false, fade: true, cat: "build",
+    build(c) {
+      const g = G();
+      put(g, box(0.2, 2.4, 0.2, c, 0.02), 0.4, 1.2, 0.4);
+      put(g, box(0.23, 0.14, 0.23, "#7fcfc9", 0.02), 0.4, 0.07, 0.4);
+      put(g, box(0.25, 0.07, 0.25, shade(c, -0.06), 0.02), 0.4, 2.42, 0.4);
+      return g;
+    },
+  },
+  double_door: {
+    name: "Double door", icon: "🚪", w: 2, d: 1, color: "#3a3350", box: [2, 0.2, 0.4], solid: false, fade: true, door: true, cat: "build",
+    build(c) {
+      const g = G();
+      const z = 0.4;
+      for (const x of [-0.97, 0.97]) put(g, box(0.06, 2.3, 0.24, "#ffffff", 0.02), x, 1.15, z);
+      put(g, box(2, 0.18, 0.24, "#ffffff", 0.02), 0, 2.31, z);
+      put(g, box(2, 0.07, 0.25, shade("#fffaf2", -0.06), 0.02), 0, 2.42, z);
+      const leaves = [-1, 1].map((s) => {
+        const hinge = put(g, G(), s * 0.94, 0, z);
+        // full-glass leaf: slim frame, one big pane, long bar handle
+        const leaf = put(hinge, G(), -s * 0.46, 0, 0);
+        for (const x of [-0.43, 0.43]) put(leaf, box(0.05, 2.12, 0.06, c, 0.015), x, 1.08, 0);
+        put(leaf, box(0.9, 0.05, 0.06, c, 0.015), 0, 2.12, 0);
+        put(leaf, box(0.9, 0.12, 0.06, c, 0.015), 0, 0.08, 0);
+        for (const f of [-1, 1]) put(leaf, plane(0.82, 1.98, glassMat()), 0, 1.13, f * 0.005, 0, f > 0 ? 0 : Math.PI);
+        for (const f of [-1, 1]) {
+          // bar handles at the meeting edge (away from the hinge)
+          put(leaf, cyl(0.018, 0.018, 0.8, "#d6dbe8", 8), -s * 0.33, 1.05, f * 0.07);
+          for (const y of [0.7, 1.4]) put(leaf, box(0.02, 0.02, 0.05, "#d6dbe8"), -s * 0.33, y, f * 0.045);
+        }
+        return hinge;
+      });
+      const v = new THREE.Vector3();
+      let open = 0, last = 0, swing = 0;
+      g.userData.tick = (t, people = []) => {
+        const dt = last ? Math.min(t - last, 0.05) : 0;
+        last = t;
+        // swing away from the nearest person within reach
+        let side = 0, best = 1.7;
+        for (const p of people) {
+          g.worldToLocal(v.copy(p).setY(1));
+          const dist = Math.hypot(v.x, v.z - z);
+          if (dist < best && Math.abs(v.x) < 1.4) (best = dist), (side = v.z - z >= 0 ? 1 : -1);
+        }
+        // latch the swing direction while open: walking through must not flip the doors back into you
+        if (side && !swing) swing = side;
+        if (!side && Math.abs(open) < 0.05) swing = 0;
+        open += ((side ? -swing * 1.5 : 0) - open) * (1 - Math.exp(-dt * (side ? 9 : 4)));
+        leaves[0].rotation.y = -open;
+        leaves[1].rotation.y = open;
+      };
       return g;
     },
   },
@@ -215,8 +391,13 @@ export const CATALOG = Object.assign(Object.create(null), {
       const g = G();
       put(g, cyl(0.21, 0.15, 0.36, c), 0, 0.18, 0);
       put(g, cyl(0.19, 0.19, 0.02, "#6e4527"), 0, 0.36, 0);
-      for (const [x, y, z, r] of [[0, 0.62, 0, 0.22], [0.14, 0.52, 0.08, 0.16], [-0.13, 0.54, -0.05, 0.15], [0.02, 0.82, 0.02, 0.12]])
-        put(g, ball(r, "#7fd18b"), x, y, z);
+      put(g, box(0.44, 0.05, 0.44, shade(c, -0.15), 0.02), 0, 0.03, 0);
+      for (let i = 0; i < 7; i++) {
+        const stem = put(g, G(), 0, 0.38, 0, 0, (i / 7) * Math.PI * 2 + 0.3);
+        const up = i % 2 ? 0.5 : 0.85;
+        put(stem, cyl(0.012, 0.012, 0.3, "#4f9a5e", 6), 0, 0.13, 0.05, up * 0.5);
+        put(stem, ball(0.17, i % 3 ? "#5cbf73" : "#7fd18b", 14), 0, 0.27, 0.16 + (1 - up) * 0.1, -up * 0.6).scale.set(0.75, 0.12, 1.1);
+      }
       return g;
     },
   },
@@ -227,6 +408,94 @@ export const CATALOG = Object.assign(Object.create(null), {
       put(g, cyl(0.1, 0.15, 1.1, "#a8703f"), 0, 0.55, 0);
       for (const [x, y, z, r] of [[0, 1.5, 0, 0.6], [0.35, 1.25, 0.1, 0.4], [-0.3, 1.3, -0.1, 0.42], [0.05, 1.95, 0, 0.38]])
         put(g, ball(r, c), x, y, z);
+      return g;
+    },
+  },
+  palm: {
+    name: "Palm tree", icon: "🌴", w: 1, d: 1, color: "#5cbf73", box: [0.35, 0.35], cat: "beach",
+    build(c, it) {
+      const g = G();
+      const lean = (rnd(it.x * 7 + it.z) - 0.5) * 0.5;
+      let x = 0, y = 0;
+      for (let i = 0; i < 7; i++) {
+        const r = 0.13 - i * 0.008;
+        put(g, cyl(r, r + 0.02, 0.42, i % 2 ? "#c99a62" : "#b5854f", 10), x, y + 0.21, 0, 0, 0, -lean * 0.5);
+        x += Math.sin(lean) * 0.42 * (0.4 + i * 0.12);
+        y += 0.4;
+      }
+      for (let i = 0; i < 9; i++) {
+        const len = 1.25 + rnd(i + it.x) * 0.35, droop = i % 2 ? 1.1 : 0.75;
+        const f = put(g, mesh(frondGeo(len, droop), toon(i % 3 ? c : shade(c, -0.14), THREE.DoubleSide)), x, y, 0, 0, (i / 9) * Math.PI * 2 + lean, 0);
+        f.rotation.order = "YXZ";
+        f.rotation.x = -0.25 + (i % 2) * 0.2; // alternate fronds tilt up / out
+      }
+      put(g, ball(0.16, shade(c, -0.2), 12), x, y + 0.02, 0).scale.y = 0.6;
+      for (const [dx, dz] of [[0.1, 0.08], [-0.1, 0.06], [0, -0.11]]) put(g, ball(0.08, "#7a5232", 10), x + dx, y - 0.08, dz);
+      return g;
+    },
+  },
+  umbrella: {
+    name: "Beach umbrella", icon: "⛱️", w: 2, d: 2, color: "#ff8a7a", solid: false, cat: "beach",
+    build(c) {
+      const g = G();
+      put(g, cyl(0.03, 0.03, 2.1, "#ffffff"), 0.2, 1.05, -0.2, 0, 0, -0.08);
+      const top = put(g, G(), 0.28, 2.1, -0.2, 0, 0, -0.08);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const seg = mesh(new THREE.ConeGeometry(1.05, 0.45, 2, 1, true, a, Math.PI / 4), toon(i % 2 ? "#ffffff" : c, THREE.DoubleSide));
+        put(top, seg, 0, 0, 0);
+      }
+      put(top, ball(0.06, c, 10), 0, 0.25, 0);
+      put(g, box(0.75, 0.03, 1.5, "#7fcfc9", 0.02), -0.15, 0.02, 0.15);
+      for (const z of [-0.35, 0.15, 0.65]) put(g, box(0.75, 0.032, 0.14, "#ffffff", 0.02), -0.15, 0.022, z);
+      put(g, box(0.4, 0.1, 0.22, "#ffffff", 0.05), -0.15, 0.07, -0.42);
+      return g;
+    },
+  },
+  surfboard: {
+    name: "Surfboard", icon: "🏄", w: 1, d: 1, color: "#7b8cff", box: [0.5, 0.3], cat: "beach",
+    build(c, it) {
+      const g = G();
+      const b = put(g, ball(0.5, c, 20), 0, 0.85, -0.1, -0.12, 0, (rnd(it.x + it.z * 3) - 0.5) * 0.3);
+      b.scale.set(0.42, 1.7, 0.08);
+      put(g, box(0.05, 1.5, 0.02, "#ffffff", 0.01), 0, 0.85, -0.055, -0.12);
+      put(g, cone(0.08, 0.2, "#ffffff", 3), 0, 0.15, 0.01, -0.12);
+      return g;
+    },
+  },
+  dock: {
+    name: "Fishing dock", icon: "🎣", w: 2, d: 6, color: "#c99a62", box: [0.6, 0.6, 2.5], solid: false, action: "fish", cat: "beach",
+    build(c) {
+      const g = G();
+      for (let i = 0; i < 12; i++) put(g, box(1.9, 0.07, 0.44, i % 3 ? c : shade(c, -0.08), 0.02), (rnd(i) - 0.5) * 0.04, -0.035, -2.75 + i * 0.5);
+      for (const z of [-2.8, -0.9, 1, 2.85])
+        for (const x of [-0.92, 0.92]) put(g, cyl(0.07, 0.08, 1.5, shade(c, -0.25), 8), x, -0.55, z);
+      for (const x of [-0.92, 0.92]) {
+        put(g, cyl(0.07, 0.07, 0.4, shade(c, -0.25), 8), x, 0.2, 2.85);
+        put(g, mesh(new THREE.TorusGeometry(0.09, 0.025, 6, 12), "#f4f1ea"), x, 0.32, 2.85, Math.PI / 2);
+      }
+      put(g, cyl(0.15, 0.12, 0.25, "#7b8cff", 12), 0.65, 0.125, 2.1);
+      put(g, ball(0.06, "#ffb366", 8), 0.65, 0.27, 2.1).scale.set(1.6, 0.6, 0.8);
+      // entrance arch over the walkway, readable from both sides
+      for (const x of [-0.92, 0.92]) put(g, cyl(0.06, 0.07, 2.0, shade(c, -0.25), 8), x, 1.0, -2.8);
+      put(g, box(1.95, 0.08, 0.1, shade(c, -0.25)), 0, 1.98, -2.8);
+      put(g, box(1.4, 0.4, 0.08, "#ffd166", 0.04), 0, 1.72, -2.8);
+      const sign = signMat("🎣 FISHING", "#ffd166", INK, 384, 110);
+      put(g, plane(1.3, 0.36, sign), 0, 1.72, -2.755);
+      put(g, plane(1.3, 0.36, sign), 0, 1.72, -2.845, 0, Math.PI);
+      return g;
+    },
+  },
+  boat: {
+    name: "Rowboat", icon: "🚣", w: 1, d: 2, color: "#ff8a7a", box: [0.9, 1.8], solid: false, action: "boat", cat: "beach",
+    build(c) {
+      const g = G();
+      const b = put(g, boatMesh(c), 0, -0.24, 0);
+      g.userData.tick = (t) => {
+        b.position.y = -0.24 + Math.sin(t * 1.5) * 0.04;
+        b.rotation.z = Math.sin(t * 1.1) * 0.05;
+        b.rotation.x = Math.sin(t * 0.8) * 0.03;
+      };
       return g;
     },
   },
@@ -392,8 +661,24 @@ export const CATALOG = Object.assign(Object.create(null), {
 export const ACTION_LABEL = {
   projects: "View projects", experience: "View experience", about: "About me", contact: "Contact",
   sit: "Sit", coffee: "Grab coffee", arcade: "Play arcade", meow: "Pet the cat", talk: "Say hi",
+  fish: "Go fishing 🎣", boat: "Hop in the boat 🚣",
 };
-const PORTFOLIO = new Set(["projects", "experience", "about", "contact"]);
+// hand-drawn style icons for the badges (ink stroke, flat fill), same look as the rest of the office
+const svg = (body) =>
+  `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="${INK}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const ICON = {
+  projects: svg(`<path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="#ffd166"/><path d="M3 10.5h18"/><path d="M15.5 13.5l1 1.6 1.8.3-1.3 1.2.3 1.8-1.8-.9-1.6.9.3-1.8-1.3-1.2 1.8-.3z" fill="#fff" stroke-width="1.1"/>`),
+  experience: svg(`<path d="M7.5 4h9v5a4.5 4.5 0 0 1-9 0z" fill="#ffd166"/><path d="M7.5 6H5a3 3 0 0 0 3 4.2M16.5 6H19a3 3 0 0 1-3 4.2"/><path d="M12 13.5V16M8.5 20.5h7l-1-4.5h-5z" fill="#ffb366"/>`),
+  about: svg(`<rect x="3" y="5" width="18" height="14" rx="3" fill="#bdebe4"/><circle cx="9" cy="10.5" r="2.4" fill="#ffd6a5"/><path d="M5.3 17a3.7 3.7 0 0 1 7.4 0z" fill="#ff8fb1"/><path d="M14.5 9.5h3.5M14.5 13h2.5"/>`),
+  contact: svg(`<rect x="3" y="6" width="18" height="13" rx="2.5" fill="#ff9ecf"/><path d="m3.6 7.6 8.4 6.2 8.4-6.2" fill="#ffd0e4"/>`),
+  talk: svg(`<path d="M4 6.5a2.5 2.5 0 0 1 2.5-2.5h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 3.5V16A2.5 2.5 0 0 1 4 13.5z" fill="#fff"/><circle cx="8.5" cy="10" r="1" fill="${INK}" stroke="none"/><circle cx="12" cy="10" r="1" fill="${INK}" stroke="none"/><circle cx="15.5" cy="10" r="1" fill="${INK}" stroke="none"/>`),
+  fish: svg(`<path d="M2.8 12c3-5 10.5-6 14.2 0-3.7 6-11.2 5-14.2 0z" fill="#7fd1ff"/><path d="m17 12 4.2-3.4v6.8z" fill="#7fd1ff"/><path d="M11 9.3c.8 1.7.8 3.7 0 5.4"/><circle cx="6.8" cy="11.2" r="1" fill="${INK}" stroke="none"/>`),
+  boat: svg(`<path d="M12 3v12"/><path d="M12.6 4l6 10h-6z" fill="#fff"/><path d="M11.2 6.5 6 14h5.2z" fill="#ffd6a5"/><path d="M3 16h18l-2.8 4H5.8z" fill="#ff8a7a"/>`),
+};
+// floating badges above interactive stations
+const MARKER = {
+  projects: "Projects", experience: "Experience", about: "About me", contact: "Contact", fish: "Fishing", boat: "Boat", talk: "",
+};
 
 // tiles covered, center, and collision box (world space) for an item
 export function geom(it) {
@@ -443,22 +728,27 @@ export function buildItem(it, ghost = false) {
       m.material = m.material.clone();
       m.material.userData.own = true;
     });
-  const icon = !ghost && (PORTFOLIO.has(def.action) ? def.icon : def.action === "talk" ? "💬" : null);
-  if (icon) {
+  if (!ghost && def.action in MARKER) {
     const el = document.createElement("div");
-    el.className = "marker";
-    el.innerHTML = "<span></span>"; // CSS2DRenderer owns the outer transform; the bob animates the span
-    el.firstChild.textContent = icon;
-    put(g, new CSS2DObject(el), 0, def.action === "talk" ? 2.0 : 2.6, 0);
+    el.className = "marker" + (def.action === "talk" ? " small" : "");
+    // CSS2DRenderer owns the outer transform; the inner .mk does the bobbing
+    el.innerHTML = `<span class="mk"><b></b><i></i></span>`;
+    el.firstChild.style.setProperty("--c", it.color || def.color);
+    el.querySelector("b").textContent = MARKER[def.action];
+    el.querySelector("i").innerHTML = ICON[def.action]; // trusted constant markup
+    const y = { talk: 2.05, fish: 1.6, boat: 1.3, about: 1.9 }[def.action] ?? 2.6;
+    // dock: badge over the fishing spot; about desk: off to the side so it doesn't cover the receptionist's
+    put(g, new CSS2DObject(el), def.action === "about" ? -0.75 : 0, y, def.action === "fish" ? 2.5 : 0);
+    g.userData.marker = el;
   }
   return g;
 }
 
 export function floorColor(x, z) {
   const k = (x + z) % 2;
-  if (z <= 7 && x <= 12) return k ? "#f9e3c0" : "#f2d6a8"; // project lab
-  if (z <= 7) return k ? "#e6e1ff" : "#d9d1ff"; // hall of experience
-  return k ? "#fdf6ec" : "#f3e8d8"; // lobby
+  if (z <= 7 && x <= 12) return k ? "#dcf4ef" : "#c9ece6"; // project lab: seafoam
+  if (z <= 7) return k ? "#ffe6da" : "#ffd8c8"; // hall of experience: coral
+  return k ? "#fff6e6" : "#f8e8cc"; // lobby: sandstone
 }
 
 export function defaultLayout() {
@@ -466,16 +756,24 @@ export function defaultLayout() {
   const items = [];
   const add = (type, x, z, rot = 0, extra = {}) => items.push({ id: "d" + n++, type, x, z, rot, ...extra });
 
-  // outer walls (each wall hugs the inward edge of its tile)
+  // outer walls (each wall hugs the inward edge of its tile; corner posts close the joints)
   for (let x = 1; x < W - 1; x++) add(x % 3 === 1 ? "window" : "wall", x, 0, 0);
-  for (let z = 0; z < D - 1; z++) {
+  add("post", 0, 0, 0);
+  add("post", W - 1, 0, 3);
+  add("post", 0, D - 1, 1);
+  add("post", W - 1, D - 1, 2);
+  for (let z = 1; z < D - 1; z++) {
     add(z % 4 === 2 ? "window" : "wall", 0, z, 1);
     add(z % 4 === 2 ? "window" : "wall", W - 1, z, 3);
   }
-  for (let x = 1; x < W - 1; x++) if (x !== 11 && x !== 12) add("wall", x, D - 1, 2);
+  // front: mostly glass, a solid pier every third tile and beside the door
+  for (let x = 1; x < W - 1; x++) if (x !== 11 && x !== 12) add(x % 3 === 0 || x === 10 || x === 13 ? "wall" : "window", x, D - 1, 2);
   // inner walls with doorways
   for (let z = 1; z <= 7; z++) add("wall", 12, z, 1);
   for (let x = 1; x < W - 1; x++) if (![5, 6, 20, 21].includes(x)) add("wall", x, 7, 0);
+  add("double_door", 11, D - 1, 2);
+  add("double_door", 5, 7, 0, { color: "#3a3350" });
+  add("double_door", 20, 7, 0, { color: "#3a3350" });
 
   // project lab
   add("projects_board", 5, 1);
@@ -530,7 +828,23 @@ export function defaultLayout() {
   add("npc", 12, 9, 0, { text: `Welcome! I'm the receptionist (and part-time plant whisperer 🌱). ${PROFILE.name}'s story is on this desk 👉`, color: "#6ec6b8" });
   add("npc", 4, 2, 0, { text: "Psst… the projects board is right behind me 📌", color: "#ff8a7a" });
 
-  // garden
-  for (const [x, z] of [[6, 19], [18, 19], [2, 21], [21, 21], [9, 22], [15, 23]]) add("tree", x, z);
-  return { items, floor: {}, size: [W, D] };
+  // beach
+  for (const [x, z] of [[-3, 8], [-2, 14], [-1, 4], [26, 8], [27, 13], [25, 3], [4, 21], [19, 22], [9, 24], [13, 25], [-1, 19], [24, 20], [8, -2], [16, -2]])
+    add("palm", x, z);
+  add("umbrella", 4, 22);
+  add("umbrella", 21, 21, 0, { color: "#7b8cff" });
+  add("umbrella", -2, 10, 1, { color: "#ffd166" });
+  add("surfboard", 14, 19);
+  add("surfboard", 15, 19, 0, { color: "#ff9ecf" });
+  add("surfboard", 25, 6, 3, { color: "#ffd166" });
+  add("beanbag", 7, 21, 0, { color: "#ff8a7a" });
+  add("cat", 19, 24);
+  add("dock", 16, 25);
+  add("boat", 18, 29);
+
+  // floor only inside the walls: the outer ring of tiles is beach (the front door keeps a doorstep)
+  const floor = {};
+  for (let x = 0; x < W; x++) for (let z = 0; z < D; z++)
+    if ((x === 0 || z === 0 || x === W - 1 || z === D - 1) && !(z === D - 1 && (x === 11 || x === 12))) floor[`${x},${z}`] = "none";
+  return { items, floor, size: [W, D] };
 }

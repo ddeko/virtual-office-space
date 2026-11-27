@@ -1,8 +1,13 @@
 import * as THREE from "three";
 import { OutlineEffect } from "three/examples/jsm/effects/OutlineEffect.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { Pass } from "three/examples/jsm/postprocessing/Pass.js";
 import { CSS2DObject, CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { buildCharacter, randomLook } from "./character.js";
-import { ACTION_LABEL, CATALOG, D, W, buildItem, defaultLayout, floorColor, geom } from "./furniture.js";
+import { ACTION_LABEL, CATALOG, D, W, boatMesh, bobberMesh, buildItem, defaultLayout, floorColor, geom, rodMesh, rowOars } from "./furniture.js";
+import { createBeach, waveY } from "./beach.js";
 import { INK, disposeTree, toon } from "./kit.js";
 import { connect } from "./net.js";
 import { findPath, freeSpot, makeGrid } from "./path.js";
@@ -31,27 +36,64 @@ const labels = new CSS2DRenderer();
 labels.domElement.className = "labels";
 app.append(labels.domElement);
 
-const SKY = "#e9e4ff";
+const SKY = "#bfe9f7";
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.Fog(SKY, 40, 90);
-scene.add(new THREE.HemisphereLight("#ffffff", "#c7b8ef", 1.6));
-const sun = new THREE.DirectionalLight("#fff4e0", 1.9);
+scene.fog = new THREE.Fog(SKY, 55, 150);
+// warm sun + sky/sand bounce light, a cool fill from the sea side so shadows read blue, not grey
+scene.add(new THREE.HemisphereLight("#e6f7ff", "#f6dcae", 1.35));
+const sun = new THREE.DirectionalLight("#fff0d6", 2.3);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.normalBias = 0.03;
-scene.add(sun, sun.target);
+sun.shadow.bias = -0.0004;
+const fill = new THREE.DirectionalLight("#9fd8ff", 0.35);
+fill.position.set(-20, 12, -16);
+scene.add(sun, sun.target, fill);
+
+// ---------- post: outlined toon render → ambient occlusion (GTAO) → output ----------
+// ponytail: AO off on touch devices (cost); ?ao=0 turns it off anywhere
+const AO = !matchMedia("(pointer: coarse)").matches && new URLSearchParams(location.search).get("ao") !== "0";
+let composer = null, gtao = null;
+const hiddenForAO = [];
+class OutlinedScenePass extends Pass {
+  constructor() {
+    super();
+    this.needsSwap = false;
+  }
+  render(r, writeBuffer, readBuffer) {
+    r.setRenderTarget(this.renderToScreen ? null : readBuffer);
+    effect.render(scene, camera());
+    // faded (cut-away) walls shouldn't cast AO onto the room behind them
+    for (const g of fadeables) if (g.userData.faded && g.visible) (g.visible = false), hiddenForAO.push(g);
+  }
+}
+function aoCamera(c) {
+  if (!gtao || gtao.camera === c) return;
+  gtao.camera = c;
+  for (const m of [gtao.gtaoMaterial, gtao.pdMaterial])
+    if ("PERSPECTIVE_CAMERA" in m.defines) (m.defines.PERSPECTIVE_CAMERA = c.isPerspectiveCamera ? 1 : 0), (m.needsUpdate = true);
+}
+function setupComposer(c) {
+  if (!AO) return;
+  const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+  composer = new EffectComposer(renderer, rt);
+  composer.addPass(new OutlinedScenePass());
+  gtao = new GTAOPass(scene, c, innerWidth, innerHeight);
+  gtao.updateGtaoMaterial({ radius: 0.55, distanceExponent: 1.4, thickness: 1.2, scale: 1.1, samples: 16, distanceFallOff: 1 });
+  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 16 });
+  gtao.blendIntensity = 0.85;
+  composer.addPass(gtao);
+  composer.addPass(new OutputPass());
+}
 
 const quiet = (m) => ((m.userData = { outlineParameters: { visible: false } }), m);
-const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 48), quiet(toon("#cdeccf").clone()));
-ground.rotation.x = -Math.PI / 2;
-ground.receiveShadow = true;
-scene.add(ground);
+const beach = createBeach(scene);
 
 // ---------- floor: paintable tiles over grout, sized by the layout's lot ----------
 let LW = W, LD = D, tiles, grout;
 const tileGeo = new THREE.BoxGeometry(0.96, 0.1, 0.96), groutGeo = new THREE.BoxGeometry(1, 0.1, 1);
-const tileMat = quiet(toon("#ffffff").clone()), groutMat = quiet(toon("#d8cdee").clone());
+const tileMat = quiet(toon("#ffffff").clone()), groutMat = quiet(toon("#e6cfa6").clone());
 const m4 = new THREE.Matrix4(), tmpC = new THREE.Color(), HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
 function buildFloor(w, d) {
@@ -60,10 +102,10 @@ function buildFloor(w, d) {
   tiles = new THREE.InstancedMesh(tileGeo, tileMat, w * d);
   grout = new THREE.InstancedMesh(groutGeo, groutMat, w * d);
   for (const m of [tiles, grout]) (m.receiveShadow = true), (m.frustumCulled = false), scene.add(m);
-  ground.position.set(w / 2, -0.12, d / 2);
+  beach.fit(w, d);
   sun.position.set(w / 2 + 10, 24, d / 2 + 14);
   sun.target.position.set(w / 2, 0, d / 2);
-  const s = Math.max(w, d) / 2 + 10;
+  const s = Math.max(w, d) / 2 + 22; // island beach casts/receives too
   Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 90 });
   sun.shadow.camera.updateProjectionMatrix();
 }
@@ -83,7 +125,7 @@ function floorUpdated() {
 const itemsRoot = new THREE.Group();
 scene.add(itemsRoot);
 const groups = new Map();
-let layout, savedLayout = null, solids = [], actables = [], actableGroups = [], fadeables = [], tickers = [], grid;
+let layout, savedLayout = null, solids = [], actables = [], actableGroups = [], fadeables = [], tickers = [], piers = [], grid;
 
 function addItem(it) {
   if (!CATALOG[it.type]) return;
@@ -115,7 +157,18 @@ function reindex() {
   }
   tickers = [...groups.values()].filter((g) => g.userData.tick);
   actableGroups = actables.map((a) => groups.get(a.it.id)).filter(Boolean);
-  grid = makeGrid(solids, -8, -8, LW + 8, LD + 9, 0.3);
+  // docks: walkable strips over the water; the entrance arch posts are solid
+  piers = layout.items.filter((it) => it.type === "dock").map((it) => {
+    const { cx, cz, w, d } = geom(it);
+    const a = (it.rot & 3) * (Math.PI / 2), cs = Math.cos(a), sn = Math.sin(a);
+    for (const lx of [-0.92, 0.92]) {
+      const x = cx + lx * cs + -2.8 * sn, z = cz - lx * sn + -2.8 * cs;
+      solids.push({ minX: x - 0.1, maxX: x + 0.1, minZ: z - 0.1, maxZ: z + 0.1 });
+    }
+    return { minX: cx - w / 2 + 0.2, maxX: cx + w / 2 - 0.2, minZ: cz - d / 2, maxZ: cz + d / 2 - 0.2 };
+  });
+  grid = makeGrid(solids, -12, -12, LW + 12, LD + 16, 0.3);
+  fitRoof();
 }
 function applyLayout(l) {
   layout = structuredClone(l);
@@ -128,6 +181,106 @@ function applyLayout(l) {
   floorUpdated();
   reindex();
 }
+// ---------- roof: shown while you're outside, fades away when you walk in ----------
+// modern flat roof: cantilevered white slab with a timber soffit, a raised glass clerestory, solar panels,
+// skylights and planters. Rebuilt to the walls' bounding box on every layout change.
+const roofMats = {
+  slab: toon("#fffaf2").clone(), wood: toon("#c99a62").clone(), deck: toon("#e7e1d6").clone(),
+  panel: toon("#2f4a7a").clone(), frame: toon("#d6dbe8").clone(), glass: toon("#a8e4f5").clone(),
+  pot: toon("#e98a6b").clone(), leaf: toon("#5cbf73").clone(),
+};
+roofMats.glass.userData.base = 0.75;
+const roof = new THREE.Group();
+scene.add(roof);
+let badgesHidden = null;
+let roofRect = null, roofAlpha = 1;
+function roofBox(w, h, d, mat, x, y, z, ry = 0, rx = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  m.rotation.set(rx, ry, 0);
+  m.castShadow = m.receiveShadow = true;
+  roof.add(m);
+  return m;
+}
+function fitRoof() {
+  for (const m of [...roof.children]) roof.remove(m), m.geometry.dispose();
+  const walls = fadeables.filter((g) => !CATALOG[g.userData.item.type].door);
+  if (!walls.length) return (roofRect = null), (roof.visible = false);
+  const r = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+  for (const g of walls) {
+    const b = g.userData.rect;
+    r.minX = Math.min(r.minX, b.minX); r.maxX = Math.max(r.maxX, b.maxX);
+    r.minZ = Math.min(r.minZ, b.minZ); r.maxZ = Math.max(r.maxZ, b.maxZ);
+  }
+  roofRect = r;
+  badgesHidden = null; // layout changed: re-apply badge hiding
+  const w = r.maxX - r.minX, d = r.maxZ - r.minZ, M = roofMats;
+  roof.position.set((r.minX + r.maxX) / 2, 2.46, (r.minZ + r.maxZ) / 2);
+  // slab: 0.6 overhang all round, deeper (1.2) over the front door side for shade
+  const ox = 0.6, front = 1.2;
+  roofBox(w + 2 * ox, 0.1, d + ox + front - 0.1, M.wood, 0, 0.05, (front - ox) / 2);
+  roofBox(w + 2 * ox, 0.26, d + ox + front, M.slab, 0, 0.23, (front - ox) / 2);
+  roofBox(w + 2 * ox - 0.5, 0.04, d + ox + front - 0.5, M.deck, 0, 0.38, (front - ox) / 2);
+  // raised clerestory block with a glass band, over the back-left room
+  const cw = w * 0.38, cd = d * 0.32, cx = -w / 2 + cw / 2 + 1.2, cz = -d / 2 + cd / 2 + 1;
+  roofBox(cw, 0.55, cd, M.glass, cx, 0.68, cz);
+  roofBox(cw + 0.6, 0.18, cd + 0.6, M.slab, cx, 1.04, cz);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) roofBox(0.12, 0.55, 0.12, M.slab, cx + sx * (cw / 2 - 0.06), 0.68, cz + sz * (cd / 2 - 0.06));
+  // solar array (2 rows), tilted toward the sun
+  const px0 = w * 0.08, pz0 = -d * 0.18;
+  for (let row = 0; row < 2; row++)
+    for (let i = 0; i < 4; i++) {
+      const x = px0 + i * 1.25, z = pz0 + row * 1.5;
+      roofBox(1.15, 0.05, 1.0, M.panel, x, 0.62, z, 0, -0.35);
+      roofBox(1.2, 0.03, 0.06, M.frame, x, 0.64, z + 0.47 * Math.cos(0.35), 0, -0.35);
+      roofBox(0.06, 0.35, 0.06, M.frame, x, 0.5, z - 0.3);
+    }
+  // skylights over the lobby
+  for (const [x, z] of [[-w * 0.2, d * 0.18], [w * 0.05, d * 0.28]]) {
+    roofBox(1.4, 0.12, 1.0, M.slab, x, 0.44, z);
+    roofBox(1.2, 0.08, 0.8, M.glass, x, 0.52, z);
+  }
+  // planters along the front edge
+  for (let i = 0; i < 5; i++) {
+    const x = -w / 2 + 1 + i * ((w - 2) / 4), z = d / 2 + front - 0.8;
+    roofBox(0.9, 0.35, 0.45, M.pot, x, 0.57, z);
+    for (const k of [-0.25, 0, 0.25]) {
+      const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), M.leaf);
+      leaf.position.set(x + k, 0.85 + Math.abs(k) * -0.3, z);
+      leaf.scale.set(1, 0.8, 0.9);
+      leaf.castShadow = true;
+      roof.add(leaf);
+    }
+  }
+}
+function updateRoof(dt) {
+  const r = roofRect, p = me.pos;
+  const inside = r && p.x > r.minX - 0.2 && p.x < r.maxX + 0.2 && p.z > r.minZ - 0.2 && p.z < r.maxZ + 0.2;
+  const want = r && !inside && !build.on && !creating ? 1 : 0;
+  roofAlpha += (want - roofAlpha) * (1 - Math.exp(-dt * 6));
+  if (Math.abs(roofAlpha - want) < 0.01) roofAlpha = want;
+  roof.visible = roofAlpha > 0;
+  for (const o of roof.children) o.castShadow = roofAlpha === 1; // a fading roof must not darken the room
+  for (const m of Object.values(roofMats)) {
+    const base = m.userData.base ?? 1, t = roofAlpha < 1 || base < 1;
+    if (m.transparent !== t) (m.transparent = t), (m.needsUpdate = true);
+    m.opacity = roofAlpha * base;
+    m.depthWrite = roofAlpha === 1 && base === 1;
+  }
+  roof.position.y = 2.46 + (1 - roofAlpha) * 0.8; // lifts off as it fades
+  // badges of stations under the roof would float on top of it: hide them while it's on
+  const on = roofOn();
+  if (on !== badgesHidden && r) {
+    badgesHidden = on;
+    for (const g of groups.values()) {
+      const el = g.userData.marker;
+      if (el) el.classList.toggle("gone", on && g.position.x > r.minX && g.position.x < r.maxX && g.position.z > r.minZ && g.position.z < r.maxZ);
+    }
+  }
+}
+
+const roofOn = () => roofAlpha > 0.5;
+
 applyLayout(defaultLayout());
 
 // ---------- characters ----------
@@ -158,7 +311,8 @@ function dress(ent, look, name) {
 
 let myName = store.get("name") || "guest";
 let myLook = store.get("look") || randomLook();
-const me = { holder: new THREE.Group(), pos: new THREE.Vector3(), vy: 0, face: Math.PI, sitting: false, emote: null, anim: "idle" };
+// mode: null | "fish" | "boat" (mini-games; also sent as the anim so others see the rod / boat)
+const me = { holder: new THREE.Group(), pos: new THREE.Vector3(), vy: 0, face: Math.PI, sitting: false, emote: null, anim: "idle", mode: null };
 function spawn() {
   const p = freeSpot(grid, LW / 2 + (Math.random() - 0.5) * 1.6, Math.min(LD - 3, 15) + (Math.random() - 0.5) * 1.2);
   me.pos.set(p.x, 0, p.z);
@@ -281,7 +435,7 @@ function setView(v, remember = true) {
   if (v === "iso") cam.yaw = Math.round((cam.yaw - Math.PI / 4) / (Math.PI / 2)) * (Math.PI / 2) + Math.PI / 4;
 }
 function zoom(f) {
-  if (view === "iso") cam.iso = clamp(cam.iso * f, 3.5, 26);
+  if (view === "iso") cam.iso = clamp(cam.iso * f, 3.5, 34);
   else cam.dist = clamp(cam.dist * f, 2.5, 16);
 }
 
@@ -327,7 +481,9 @@ function setFade(g, on) {
 function fadeWalls() {
   const c = camera();
   const hit = new Set();
-  if (view === "iso") {
+  if (view === "iso" && roofOn()) {
+    // outside with the roof on: the house stays whole
+  } else if (view === "iso") {
     const cx = Math.sin(cam.yaw), cz = Math.cos(cam.yaw);
     const ax = focus.x + cx * 7, az = focus.z + cz * 7, dx = focus.x - ax, dz = focus.z - az, L2 = dx * dx + dz * dz;
     for (const g of fadeables) {
@@ -372,8 +528,9 @@ function collide(p) {
       else p.z = b.maxZ + R;
     }
   }
-  p.x = clamp(p.x, -8, LW + 8);
-  p.z = clamp(p.z, -8, LD + 9);
+  p.x = clamp(p.x, -12, LW + 12);
+  p.z = clamp(p.z, -12, LD + 16);
+  beach.keepOnIsland(p, piers);
 }
 
 const distTo = (r) => Math.hypot(Math.max(r.minX - me.pos.x, 0, me.pos.x - r.maxX), Math.max(r.minZ - me.pos.z, 0, me.pos.z - r.maxZ));
@@ -382,6 +539,7 @@ const reach = (a) => (a.def.action === "talk" ? 2 : 1.1);
 function wallBetween(p, q) {
   const dx = q.x - p.x, dz = q.z - p.z;
   for (const g of fadeables) {
+    if (CATALOG[g.userData.item.type].door) continue;
     const b = g.userData.rect;
     let t0 = 0, t1 = 1;
     for (const [o, d, lo, hi] of [[p.x, dx, b.minX, b.maxX], [p.z, dz, b.minZ, b.maxZ]]) {
@@ -408,13 +566,15 @@ function nearest() {
 
 // where to stand to use an item: on it (chairs, beanbags) or just in front of it
 function approachPoint({ it, def, r }) {
-  if (def.solid === false && def.action !== "talk") return { x: r.cx, z: r.cz };
+  if (def.solid === false && def.action !== "talk") return { x: (r.minX + r.maxX) / 2, z: (r.minZ + r.maxZ) / 2 };
   const bx = (r.minX + r.maxX) / 2, bz = (r.minZ + r.maxZ) / 2, pad = def.action === "talk" ? 0.4 : 0.5;
   const [x, z] = [[bx, r.maxZ + pad], [r.maxX + pad, bz], [bx, r.minZ - pad], [r.minX - pad, bz]][it.rot & 3];
   return { x, y: 0, z };
 }
 function goTo(p, act = null) {
   if (me.sitting) stand();
+  if (me.mode === "fish") stopFishing();
+  if (me.mode === "boat") return (path = [{ x: p.x, z: p.z }]), (pendingAct = null), true; // row straight there
   const route = findPath(grid, me.pos, p);
   path = route;
   pendingAct = route ? act : null;
@@ -446,11 +606,15 @@ function stand() {
 
 const bubbleOn = (g, y) => g.userData.tag || g.add((g.userData.tag = makeTag("", y))) && g.userData.tag;
 function interact(a = nearest()) {
+  if (me.mode === "fish") return reel();
+  if (me.mode === "boat") return unboard();
   if (me.sitting) return stand();
   if (!a) return;
   const g = groups.get(a.it.id);
   switch (a.def.action) {
     case "sit": return sitOn(a);
+    case "fish": return startFishing(a);
+    case "boat": return board(a, g);
     case "projects": case "experience": case "about": case "contact": return ui.openPortfolio(a.def.action);
     case "coffee": return sayAndSend(pick(["☕ sluuurp!", "☕ +10 productivity", "☕ now vibrating at 4000rpm", "☕ coffee #7 today, don't tell anyone"]));
     case "arcade": return sayAndSend(pick(["🕹️ NEW HIGH SCORE: 9,999", "🕹️ game over… again", "🕹️ just one more round", "🕹️ rage quit 😤"]));
@@ -466,12 +630,124 @@ function interact(a = nearest()) {
   }
 }
 
+// ---------- mini-games: fishing off the dock, rowing the boat ----------
+const FISH = [
+  ["🐟", "Sardine", 30, 12, 25], ["🐠", "Clownfish", 22, 8, 14], ["🐡", "Pufferfish", 14, 15, 35], ["🦀", "Crab", 10, 10, 22],
+  ["🥾", "Soggy boot", 8, 25, 30], ["🦑", "Squid", 6, 30, 60], ["🐙", "Octopus", 4, 40, 90], ["🦈", "Baby shark", 2, 60, 120],
+  ["💎", "Pearl", 1, 1, 2], ["🐢", "Sea turtle (released 💚)", 3, 40, 80],
+];
+let fishing = null; // { phase: "wait" | "bite", until, bobber, rod, line }
+const lineMat = new THREE.LineBasicMaterial({ color: "#f4f1ea", transparent: true, opacity: 0.85 });
+const tipW = new THREE.Vector3();
+const dirOf = (rot) => [[0, 1], [1, 0], [0, -1], [-1, 0]][rot & 3];
+function startFishing({ it, r }) {
+  if (me.sitting) stand();
+  path = pendingAct = null;
+  const [dx, dz] = dirOf(it.rot);
+  // sit on the very end of the dock, legs over the water
+  const cx = (r.minX + r.maxX) / 2, cz = (r.minZ + r.maxZ) / 2;
+  me.pos.set(cx + dx * 0.3, -0.42, cz + dz * 0.3);
+  me.face = (it.rot & 3) * (Math.PI / 2);
+  me.mode = "fish";
+  const rod = rodMesh(), bobber = bobberMesh();
+  me.holder.add(rod);
+  bobber.position.set(cx + dx * 2.6, -0.3, cz + dz * 2.6);
+  scene.add(bobber);
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 12 }, () => new THREE.Vector3())), lineMat);
+  line.frustumCulled = false;
+  scene.add(line);
+  fishing = { phase: "wait", until: performance.now() + 2000 + Math.random() * 4000, bobber, rod, line };
+  ui.toast("🎣 Watch the bobber. When it dips, press E or tap Reel in!");
+}
+function stopFishing() {
+  if (!fishing) return;
+  me.holder.remove(fishing.rod);
+  scene.remove(fishing.bobber, fishing.line);
+  fishing.line.geometry.dispose();
+  disposeTree(fishing.rod);
+  disposeTree(fishing.bobber);
+  fishing = null;
+  me.mode = null;
+  me.pos.y = 0;
+}
+function recast() {
+  fishing.phase = "wait";
+  fishing.until = performance.now() + 2500 + Math.random() * 5000;
+}
+function reel() {
+  if (!fishing) return;
+  if (fishing.phase !== "bite") {
+    say(me.tag, pick(["Too early! 🙈", "Nothing yet… 🤫", "Patience, grasshopper 🧘"]));
+    return recast();
+  }
+  let roll = Math.random() * FISH.reduce((a, f) => a + f[2], 0);
+  const [emoji, name, , lo, hi] = FISH.find((f) => (roll -= f[2]) < 0) || FISH[0];
+  const size = Math.round(lo + Math.random() * (hi - lo));
+  const log = store.get("catches") || {};
+  log[name] = (log[name] || 0) + 1;
+  store.set("catches", log);
+  const total = Object.values(log).reduce((a, n) => a + n, 0);
+  sayAndSend(`🎣 Caught ${emoji} ${name}${name === "Pearl" ? "" : ` (${size} cm)`}!`);
+  ui.toast(`${emoji} ${name}! Your catches so far: ${total} (${Object.keys(log).length}/${FISH.length} kinds)`);
+  me.char.land();
+  recast();
+}
+function fishTick(t, now) {
+  if (!fishing) return;
+  const b = fishing.bobber;
+  if (fishing.phase === "wait" && now > fishing.until) {
+    fishing.phase = "bite";
+    fishing.until = now + 900 + Math.random() * 400;
+    say(me.tag, "❗");
+  } else if (fishing.phase === "bite" && now > fishing.until) {
+    say(me.tag, pick(["It got away… 💨", "So close! 😩", "Bye, fishy 👋"]));
+    recast();
+  }
+  const bite = fishing.phase === "bite";
+  b.position.y = waveY(b.position.x, b.position.z, t) + 0.02 - (bite ? 0.1 + Math.abs(Math.sin(t * 22)) * 0.08 : 0);
+  b.rotation.z = bite ? Math.sin(t * 30) * 0.4 : Math.sin(t * 2) * 0.1;
+  // line from the rod tip to the bobber, sagging a little (taut while a fish pulls)
+  fishing.rod.userData.tip.getWorldPosition(tipW);
+  const pos = fishing.line.geometry.attributes.position, sag = bite ? 0.05 : 0.35;
+  for (let i = 0; i < pos.count; i++) {
+    const k = i / (pos.count - 1);
+    pos.setXYZ(i, tipW.x + (b.position.x - tipW.x) * k, tipW.y + (b.position.y + 0.12 - tipW.y) * k - Math.sin(k * Math.PI) * sag, tipW.z + (b.position.z - tipW.z) * k);
+  }
+  pos.needsUpdate = true;
+}
+
+let boatTrip = null; // { g: the dock's boat item, from: where we stood }
+const myBoat = boatMesh();
+myBoat.visible = false;
+me.holder.add(myBoat);
+function board({ it, r }, g) {
+  if (me.sitting) stand();
+  path = pendingAct = null;
+  boatTrip = { g, from: me.pos.clone() };
+  if (g) g.visible = false; // ponytail: hidden only on this screen; others still see it parked
+  me.mode = "boat";
+  me.pos.set((r.minX + r.maxX) / 2, 0, (r.minZ + r.maxZ) / 2);
+  beach.keepInSea(me.pos);
+  me.face = (it.rot & 3) * (Math.PI / 2);
+  myBoat.visible = true;
+  ui.toast("🚣 Row with WASD / arrows, or click the water. Press E to head back to the dock.");
+}
+function unboard() {
+  if (!boatTrip) return;
+  myBoat.visible = false;
+  if (boatTrip.g) boatTrip.g.visible = true;
+  me.pos.copy(boatTrip.from).setY(0);
+  boatTrip = null;
+  me.mode = null;
+  path = null;
+}
+
 function jump() {
-  if (me.sitting || me.pos.y > 0.001 || build.on) return;
+  if (me.sitting || me.mode || me.pos.y > 0.001 || build.on) return;
   me.vy = 5.6;
 }
 function emote(anim) {
-  if (me.sitting) return;
+  if (me.sitting || me.mode) return;
   me.emote = { anim, until: performance.now() + 2600 };
 }
 
@@ -495,6 +771,7 @@ function updateMe(dt, t) {
   } else if (ix || iz) {
     path = pendingAct = null;
     if (me.sitting) stand();
+    if (me.mode === "fish") stopFishing();
     mv.set(ix * cy + iz * sy, 0, -ix * sy + iz * cy).normalize();
   } else if (path) {
     const wp = path[0];
@@ -512,13 +789,14 @@ function updateMe(dt, t) {
   }
 
   const run = keys.has("shift") || jl > 0.92;
-  const speed = (run ? 5.4 : 3.3) * (joy.id !== null ? Math.max(analog, 0.45) : 1);
+  const speed = (me.mode === "boat" ? (run ? 4.2 : 2.8) : run ? 5.4 : 3.3) * (joy.id !== null ? Math.max(analog, 0.45) : 1);
   const moving = mv.lengthSq() > 0;
   if (moving) {
     me.emote = null;
     before.copy(me.pos);
     me.pos.addScaledVector(mv, speed * dt);
-    collide(me.pos);
+    if (me.mode === "boat") beach.keepInSea(me.pos);
+    else collide(me.pos);
     me.face = lerpAngle(me.face, Math.atan2(mv.x, mv.z), 1 - Math.exp(-dt * 14));
     if (path && before.distanceTo(me.pos) < speed * dt * 0.25) {
       if ((stuck += dt) > 0.4) {
@@ -528,7 +806,11 @@ function updateMe(dt, t) {
       }
     } else stuck = 0;
   }
-  if (!me.sitting) {
+  if (me.mode === "boat") {
+    me.pos.y = waveY(me.pos.x, me.pos.z, t) + 0.06;
+    myBoat.rotation.z = Math.sin(t * 1.3) * 0.06;
+    myBoat.rotation.x = Math.sin(t * 0.9) * 0.04;
+  } else if (!me.sitting && !me.mode) {
     me.vy -= 16 * dt;
     me.pos.y += me.vy * dt;
     if (me.pos.y <= 0) {
@@ -538,10 +820,13 @@ function updateMe(dt, t) {
   }
 
   const emoting = me.emote && performance.now() < me.emote.until;
-  me.anim = me.sitting ? "sit" : emoting ? me.emote.anim : me.pos.y > 0.01 ? "idle" : moving ? (run ? "run" : "walk") : "idle";
+  const rowing = me.mode === "boat" && moving;
+  me.anim = rowing ? "row" : me.mode ? me.mode : me.sitting ? "sit" : emoting ? me.emote.anim : me.pos.y > 0.01 ? "idle" : moving ? (run ? "run" : "walk") : "idle";
   me.holder.position.copy(me.pos);
   me.holder.rotation.y = me.face;
-  me.char.update(dt, t, me.anim);
+  me.char.root.position.y = me.mode === "boat" ? -0.25 : 0; // sit on the boat seat, not above it
+  me.char.update(dt, t, rowing ? "row" : me.mode ? "sit" : me.anim);
+  if (me.mode === "boat") rowOars(myBoat, me.char);
 
   if ((netT += dt) > 0.1) {
     netT = 0;
@@ -559,7 +844,16 @@ function updateOthers(dt, t) {
   for (const o of others.values()) {
     o.holder.position.lerp(o.target, k);
     o.holder.rotation.y = lerpAngle(o.holder.rotation.y, o.r, k);
-    o.char.update(dt, t, o.a);
+    const game = o.a === "boat" || o.a === "row" ? "boat" : o.a === "fish" ? "fish" : null;
+    if (o.propFor !== game) {
+      if (o.prop) o.holder.remove(o.prop), disposeTree(o.prop);
+      o.prop = game === "boat" ? boatMesh("#7b8cff") : game === "fish" ? rodMesh() : null;
+      if (o.prop) o.holder.add(o.prop);
+      o.propFor = game;
+    }
+    o.char.root.position.y = game === "boat" ? -0.25 : 0;
+    o.char.update(dt, t, o.a === "row" ? "row" : game ? "sit" : o.a);
+    if (game === "boat") rowOars(o.prop, o.char);
   }
 }
 
@@ -592,6 +886,11 @@ scene.add(marker);
 
 function click() {
   if (build.on) return buildClick();
+  if (me.mode === "boat") {
+    const p = groundPoint();
+    if (p) goTo(beach.keepInSea(p));
+    return;
+  }
   const hit = pickHit();
   const a = hit && actables.find((x) => x.it === hit.item);
   if (a) {
@@ -605,7 +904,7 @@ function click() {
     : def.solid === false
       ? new THREE.Vector3(hit.point.x, 0, hit.point.z)
       : new THREE.Vector3().copy(approachPoint({ it: hit.item, def, r: geom(hit.item) })).setY(0);
-  if (!p || !goTo(p)) return;
+  if (!p || !goTo(beach.keepOnIsland(p, piers))) return;
   marker.position.set(p.x, 0.02, p.z);
   marker.visible = true;
   marker.userData.t = performance.now();
@@ -1111,22 +1410,31 @@ if (!store.get("name")) openCreator();
 // ---------- loop ----------
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
+  if (composer) composer.setPixelRatio(renderer.getPixelRatio()), composer.setSize(innerWidth, innerHeight);
   labels.setSize(innerWidth, innerHeight);
   persp.aspect = innerWidth / innerHeight;
   persp.updateProjectionMatrix();
 }
+setupComposer(camera());
 addEventListener("resize", resize);
 resize();
 
-let last = performance.now();
+let last = performance.now(), nearMarker = null;
+const people = [];
 renderer.setAnimationLoop((now) => {
   const dt = Math.min((now - last) / 1000, 0.05), t = now / 1000;
   last = now;
   updateMe(dt, t);
   updateOthers(dt, t);
   updateCamera(dt);
+  updateRoof(dt);
   fadeWalls();
-  for (const g of tickers) g.userData.tick(t);
+  people.length = 0;
+  people.push(me.pos);
+  for (const o of others.values()) people.push(o.holder.position);
+  for (const g of tickers) g.userData.tick(t, people);
+  fishTick(t, now);
+  beach.tick(t);
   for (const g of groups.values()) {
     if (!g.userData.hop) continue;
     const h = (now - g.userData.hop) / 1000;
@@ -1138,9 +1446,21 @@ renderer.setAnimationLoop((now) => {
     marker.material.opacity = 1 - h;
     marker.visible = h < 1;
   }
-  const a = !build.on && !creating && (me.sitting ? { def: { action: "stand" } } : nearest());
-  ui.setPrompt(a ? (a.def.action === "stand" ? "Stand up" : ACTION_LABEL[a.def.action]) : null);
-  effect.render(scene, camera());
+  const a = !build.on && !creating && !me.mode && (me.sitting ? { def: { action: "stand" } } : nearest());
+  ui.setPrompt(
+    me.mode === "fish" ? (fishing?.phase === "bite" ? "❗ Reel in!" : "🎣 Fishing… (move to stop)")
+    : me.mode === "boat" ? "⚓ Back to the dock"
+    : a ? (a.def.action === "stand" ? "Stand up" : ACTION_LABEL[a.def.action]) : null,
+  );
+  // the badge of whatever you can use right now grows and shows its label
+  const near = a?.it ? groups.get(a.it.id)?.userData.marker : null;
+  if (near !== nearMarker) nearMarker?.classList.remove("near"), near?.classList.add("near"), (nearMarker = near);
+  if (composer) {
+    aoCamera(camera());
+    composer.render(dt);
+    for (const g of hiddenForAO) g.visible = true;
+    hiddenForAO.length = 0;
+  } else effect.render(scene, camera());
   labels.render(scene, camera());
 });
 
