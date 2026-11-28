@@ -44,8 +44,9 @@ const app = document.getElementById("app");
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, HIGH ? 2 : 1.5));
 renderer.shadowMap.enabled = true;
-// variance shadow maps: blurred, soft-edged shadows like the reference (three dropped PCFSoft)
-renderer.shadowMap.type = THREE.VSMShadowMap;
+// filtered shadow maps with a gentle blur: soft but defined edges like the reference (variance shadow maps
+// blurred too far and bled into grey blobs)
+renderer.shadowMap.type = THREE.PCFShadowMap;
 app.append(renderer.domElement);
 const canvas = renderer.domElement;
 const effect = new OutlineEffect(renderer, { defaultThickness: 0.0034, defaultColor: new THREE.Color("#3a3150").toArray() });

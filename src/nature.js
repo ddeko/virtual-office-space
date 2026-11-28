@@ -95,7 +95,8 @@ function colorize(geo, c) {
 function blenderTuft() {
   const g = bakedGeometry("grass_tuft");
   if (!g) return null;
-  const p = g.attributes.position, col = g.attributes.color, base = new THREE.Color("#4f9a45"), tip = new THREE.Color("#c4ec86"), c = new THREE.Color();
+  // low contrast, close to the meadow's own greens, so tufts read as soft texture rather than spikes
+  const p = g.attributes.position, col = g.attributes.color, base = new THREE.Color("#6bb453"), tip = new THREE.Color("#a8dc78"), c = new THREE.Color();
   let top = 0;
   for (let i = 0; i < p.count; i++) top = Math.max(top, p.getY(i));
   for (let i = 0; i < p.count; i++) {
@@ -379,7 +380,8 @@ export function createNature(scene, beach, { quality = "high" } = {}) {
     // grass tufts + flowers, thinning out toward the meadow's edge
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), c = new THREE.Color();
     // density per square metre of meadow, so a bigger island isn't a balder one
-    const area = Math.PI * M.rx * M.rz - W * D, N = hi ? Math.min(16000, Math.round(area * 22)) : 0, F = hi ? Math.min(1400, Math.round(area * 1.6)) : 260;
+    // a soft lawn like the reference: mostly smooth ground, small scattered tufts, lots of tiny flowers
+    const area = Math.PI * M.rx * M.rz - W * D, N = hi ? Math.min(9000, Math.round(area * 11)) : 0, F = hi ? Math.min(1800, Math.round(area * 2.2)) : 260;
     if (N) {
       grass = new THREE.InstancedMesh(TUFT, grassMat, N);
       let n = 0;
@@ -387,7 +389,7 @@ export function createNature(scene, beach, { quality = "high" } = {}) {
         const x = M.cx + (Math.random() - 0.5) * M.rx * 2.2, z = M.cz + (Math.random() - 0.5) * M.rz * 2.2;
         const f = meadowAt(x, z);
         if (f < 0.01 || Math.random() > f * 6 || inLot(x, z, 0.05) || nearPath(x, z, 0.34) || blocked(x, z, -0.05)) continue;
-        const s = 0.45 + Math.random() * 0.45; // ankle-high lawn, like the reference, not a hayfield
+        const s = 0.3 + Math.random() * 0.32; // ankle-high at most: the lawn must never hide paths, props or legs
         m4.compose(ps.set(x, -0.004, z), q, sc.set(Math.random() < 0.5 ? -s : s, s * (0.8 + Math.random() * 0.5), s));
         grass.setMatrixAt(n, m4);
         grass.setColorAt(n++, c.setHSL(0.25 + Math.random() * 0.06, 0.55, 0.42 + Math.random() * 0.16));
@@ -397,14 +399,14 @@ export function createNature(scene, beach, { quality = "high" } = {}) {
       root.add(grass);
     }
     flowers = new THREE.InstancedMesh(FLOWER, flowerMat, F);
-    const petal = ["#ffffff", "#fff3f8", "#ffc4dc", "#ffe08a", "#d8c8ff", "#ffffff"];
+    const petal = ["#ffffff", "#ffffff", "#fff6fa", "#ffffff", "#ffd6e6", "#fff1b8"]; // mostly tiny white flowers, as in the reference
     let fn = 0;
     for (let i = 0; i < F * 6 && fn < F; i++) {
       // flowers come in little drifts, like they seeded themselves
       const cx = M.cx + (rnd((i >> 3) * 7.1) - 0.5) * M.rx * 2, cz = M.cz + (rnd((i >> 3) * 3.3 + 1) - 0.5) * M.rz * 2;
       const x = cx + (Math.random() - 0.5) * 1.8, z = cz + (Math.random() - 0.5) * 1.8;
       if (meadowAt(x, z) < 0.04 || inLot(x, z, 0.05) || nearPath(x, z, 0.4) || blocked(x, z, 0)) continue;
-      const s = 0.8 + Math.random() * 0.6;
+      const s = 0.55 + Math.random() * 0.4;
       m4.compose(ps.set(x, -0.004, z), q.setFromAxisAngle(sc.set(0, 1, 0), Math.random() * TAU), sc.setScalar(s));
       flowers.setMatrixAt(fn, m4);
       flowers.setColorAt(fn++, c.set(petal[(i >> 3) % petal.length]));

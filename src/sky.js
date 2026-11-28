@@ -149,8 +149,7 @@ export function createSky(scene, { quality = "high" } = {}) {
   sun.shadow.mapSize.set(sz, sz);
   sun.shadow.normalBias = 0.03;
   sun.shadow.bias = -0.0004;
-  sun.shadow.radius = quality === "high" ? 7 : 4; // VSM blur: soft-edged shadows
-  sun.shadow.blurSamples = quality === "high" ? 16 : 8;
+  sun.shadow.radius = quality === "high" ? 2.5 : 1.5; // PCF softening
   const fill = new THREE.DirectionalLight("#9fd8ff", 0.35);
   scene.add(hemi, sun, sun.target, fill);
 
