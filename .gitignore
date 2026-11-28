@@ -3,3 +3,6 @@ dist
 .vercel
 layout.json
 layout.json.*.tmp
+__pycache__/
+*.pyc
+.claude/

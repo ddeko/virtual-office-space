@@ -3,17 +3,26 @@ import { OutlineEffect } from "three/examples/jsm/effects/OutlineEffect.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { Pass } from "three/examples/jsm/postprocessing/Pass.js";
+import { FullScreenQuad, Pass } from "three/examples/jsm/postprocessing/Pass.js";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { CSS2DObject, CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { buildCharacter, randomLook } from "./character.js";
 import { ACTION_LABEL, CATALOG, D, W, boatMesh, bobberMesh, buildItem, defaultLayout, floorColor, geom, rodMesh, rowOars } from "./furniture.js";
 import { createBeach, waveY } from "./beach.js";
-import { INK, disposeTree, toon } from "./kit.js";
+import { INK, disposeTree, setNightLevel, toon } from "./kit.js";
+import { createNature } from "./nature.js";
+import { loadModels } from "./models.js";
+import { PRESETS, createSky, phaseOf } from "./sky.js";
 import { SOLO, connect } from "./net.js";
-import { findPath, freeSpot, makeGrid } from "./path.js";
+import { blockWhere, findPath, freeSpot, makeGrid } from "./path.js";
 import * as ui from "./ui.js";
 
-await Promise.all([document.fonts.load("700 40px Fredoka"), document.fonts.load("40px 'Patrick Hand'")]).catch(() => {});
+// fonts (for the canvas signs) and the Blender models load together before anything is built
+await Promise.all([
+  Promise.all([document.fonts.load("700 40px Fredoka"), document.fonts.load("40px 'Patrick Hand'")]).catch(() => {}),
+  loadModels(),
+]);
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerpAngle = (a, b, k) => a + ((((b - a) % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI) * k;
@@ -23,51 +32,105 @@ const store = {
   set: (k, v) => { try { localStorage.setItem("porto." + k, JSON.stringify(v)); } catch {} },
 };
 
+// ---------- graphics quality ----------
+// "high": GTAO + bloom + wind-swept grass + night lamp lights + 4K shadows. "low": none of those, for phones
+// and slow GPUs. Touch devices start on low. The ✨ HUD button switches (and remembers); ?q=low|high overrides.
+const qParam = new URLSearchParams(location.search).get("q");
+const QUALITY = ["low", "high"].includes(qParam) ? qParam : store.get("quality") || (matchMedia("(pointer: coarse)").matches ? "low" : "high");
+const HIGH = QUALITY === "high";
+
 // ---------- renderer / scene ----------
 const app = document.getElementById("app");
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, HIGH ? 2 : 1.5));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// variance shadow maps: blurred, soft-edged shadows like the reference (three dropped PCFSoft)
+renderer.shadowMap.type = THREE.VSMShadowMap;
 app.append(renderer.domElement);
 const canvas = renderer.domElement;
-const effect = new OutlineEffect(renderer, { defaultThickness: 0.0042, defaultColor: new THREE.Color(INK).toArray() });
+const effect = new OutlineEffect(renderer, { defaultThickness: 0.0034, defaultColor: new THREE.Color("#3a3150").toArray() });
+// The reference look has no ink lines: shapes read through soft light and shadow alone. ?ink=1 brings
+// the old doodle outlines back.
+effect.enabled = new URLSearchParams(location.search).get("ink") === "1";
 const labels = new CSS2DRenderer();
 labels.domElement.className = "labels";
 app.append(labels.domElement);
 
-const SKY = "#bfe9f7";
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.Fog(SKY, 55, 150);
-// warm sun + sky/sand bounce light, a cool fill from the sea side so shadows read blue, not grey
-scene.add(new THREE.HemisphereLight("#e6f7ff", "#f6dcae", 1.35));
-const sun = new THREE.DirectionalLight("#fff0d6", 2.3);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.normalBias = 0.03;
-sun.shadow.bias = -0.0004;
-const fill = new THREE.DirectionalLight("#9fd8ff", 0.35);
-fill.position.set(-20, 12, -16);
-scene.add(sun, sun.target, fill);
+// sky dome, sun/moon, hemisphere bounce, fog, cloud shadows: all driven by the time of day (sky.js)
+const sky = createSky(scene, { quality: QUALITY });
 
-// ---------- post: outlined toon render → ambient occlusion (GTAO) → output ----------
-// ponytail: AO off on touch devices (cost); ?ao=0 turns it off anywhere
-const AO = !matchMedia("(pointer: coarse)").matches && new URLSearchParams(location.search).get("ao") !== "0";
-let composer = null, gtao = null;
+// ---------- post: outlined toon render → ambient occlusion (GTAO) → bloom → color grade → output ----------
+// low quality skips the whole chain; ?ao=0 turns AO off anywhere
+const AO = HIGH && new URLSearchParams(location.search).get("ao") !== "0";
+let composer = null, gtao = null, bloom = null, grade = null;
 const hiddenForAO = [];
+const aoSkip = []; // sky dome, cloud shadows, fireflies…: not solid surfaces, so no occlusion from them
+// The scene is drawn into its own multisampled target, then copied into the composer's plain buffers.
+// (Bloom adds its glow back onto the buffer it read; on a multisampled buffer that has already been
+// resolved, three.js has discarded the samples, so the whole frame came out blank.)
 class OutlinedScenePass extends Pass {
   constructor() {
     super();
-    this.needsSwap = false;
+    this.rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    this.copy = new FullScreenQuad(new THREE.MeshBasicMaterial({ map: this.rt.texture, depthTest: false, depthWrite: false }));
   }
-  render(r, writeBuffer, readBuffer) {
-    r.setRenderTarget(this.renderToScreen ? null : readBuffer);
+  setSize(w, h) {
+    this.rt.setSize(w, h);
+  }
+  render(r, writeBuffer) {
+    r.setRenderTarget(this.rt);
     effect.render(scene, camera());
+    r.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    this.copy.render(r);
     // faded (cut-away) walls shouldn't cast AO onto the room behind them
     for (const g of fadeables) if (g.userData.faded && g.visible) (g.visible = false), hiddenForAO.push(g);
+    for (const o of aoSkip) if (o.visible) (o.visible = false), hiddenForAO.push(o);
   }
 }
+// tilt-shift: the top and bottom of the frame go softly out of focus, the "miniature diorama" feel of
+// the reference video. A 12-tap disc blur whose radius grows away from the horizontal middle band.
+const TiltShiftShader = {
+  uniforms: { tDiffuse: { value: null }, aspect: { value: 1 }, amount: { value: 0.0045 } },
+  vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse; uniform float aspect, amount; varying vec2 vUv;
+    void main() {
+      float k = smoothstep(0.18, 0.5, abs(vUv.y - 0.5));
+      vec4 c = texture2D(tDiffuse, vUv);
+      if (k < 0.01) { gl_FragColor = c; return; }
+      vec2 r = vec2(amount * k / aspect, amount * k);
+      vec4 sum = c;
+      for (int i = 0; i < 12; i++) {
+        float a = float(i) * 2.3998; // golden angle spiral
+        float d = sqrt((float(i) + 0.5) / 12.0);
+        sum += texture2D(tDiffuse, vUv + vec2(cos(a), sin(a)) * d * r);
+      }
+      gl_FragColor = sum / 13.0;
+    }`,
+};
+let tilt = null;
+// time-of-day color grade: tint, saturation, a soft vignette and a touch of contrast
+const GradeShader = {
+  uniforms: { tDiffuse: { value: null }, tint: { value: new THREE.Color(1, 1, 1) }, sat: { value: 1 }, vignette: { value: 0.22 } },
+  vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse; uniform vec3 tint; uniform float sat, vignette; varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      vec3 col = c.rgb * tint;
+      float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(l), col, sat);
+      // gentle S-curve on the 0..1 range only: the cubic goes negative above 1.5 and would turn
+      // bright HDR lights (flames, bulbs) cyan
+      vec3 cl = clamp(col, 0.0, 1.0);
+      col += (cl * cl * (3.0 - 2.0 * cl) - cl) * 0.12;
+      col = max(col, 0.0);
+      vec2 q = vUv - 0.5;
+      col *= 1.0 - vignette * smoothstep(0.25, 0.85, dot(q, q) * 2.2);
+      gl_FragColor = vec4(col, c.a);
+    }`,
+};
 function aoCamera(c) {
   if (!gtao || gtao.camera === c) return;
   gtao.camera = c;
@@ -75,20 +138,33 @@ function aoCamera(c) {
     if ("PERSPECTIVE_CAMERA" in m.defines) (m.defines.PERSPECTIVE_CAMERA = c.isPerspectiveCamera ? 1 : 0), (m.needsUpdate = true);
 }
 function setupComposer(c) {
-  if (!AO) return;
-  const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+  if (!HIGH) return;
+  const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType });
   composer = new EffectComposer(renderer, rt);
   composer.addPass(new OutlinedScenePass());
-  gtao = new GTAOPass(scene, c, innerWidth, innerHeight);
-  gtao.updateGtaoMaterial({ radius: 0.55, distanceExponent: 1.4, thickness: 1.2, scale: 1.1, samples: 16, distanceFallOff: 1 });
-  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 16 });
-  gtao.blendIntensity = 0.85;
-  composer.addPass(gtao);
+  if (AO) {
+    // wider, softer occlusion than before: contact shadows under furniture and in corners read like the
+    // soft "baked" AO of a stylized game, and the denoiser keeps it smooth instead of speckled
+    gtao = new GTAOPass(scene, c, innerWidth, innerHeight);
+    gtao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.6, thickness: 1.6, scale: 1.25, samples: 16, distanceFallOff: 1 });
+    gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 7, rings: 2, samples: 16 });
+    gtao.blendIntensity = 1;
+    composer.addPass(gtao);
+  }
+  // bloom: barely there by day (sun glints), lamps / windows / torches / fireflies glow at night
+  bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.2, 0.55, 0.92);
+  composer.addPass(bloom);
+  tilt = new ShaderPass(TiltShiftShader);
+  composer.addPass(tilt);
+  grade = new ShaderPass(GradeShader);
+  composer.addPass(grade);
   composer.addPass(new OutputPass());
 }
 
 const quiet = (m) => ((m.userData = { outlineParameters: { visible: false } }), m);
 const beach = createBeach(scene);
+const nature = createNature(scene, beach, { quality: QUALITY });
+aoSkip.push(...sky.aoSkip, ...nature.aoSkip);
 
 // ---------- floor: paintable tiles over grout, sized by the layout's lot ----------
 let LW = W, LD = D, tiles, grout;
@@ -103,11 +179,8 @@ function buildFloor(w, d) {
   grout = new THREE.InstancedMesh(groutGeo, groutMat, w * d);
   for (const m of [tiles, grout]) (m.receiveShadow = true), (m.frustumCulled = false), scene.add(m);
   beach.fit(w, d);
-  sun.position.set(w / 2 + 10, 24, d / 2 + 14);
-  sun.target.position.set(w / 2, 0, d / 2);
-  const s = Math.max(w, d) / 2 + 22; // island beach casts/receives too
-  Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 90 });
-  sun.shadow.camera.updateProjectionMatrix();
+  nature.fit(w, d);
+  sky.fit(w, d, beach.island()); // sun/moon shadow frustum covers the whole island
 }
 function paintTile(x, z, c) {
   const i = z * LW + x;
@@ -167,8 +240,31 @@ function reindex() {
     }
     return { minX: cx - w / 2 + 0.2, maxX: cx + w / 2 - 0.2, minZ: cz - d / 2, maxZ: cz + d / 2 - 0.2 };
   });
-  grid = makeGrid(solids, -12, -12, LW + 12, LD + 16, 0.3);
+  // foam rings round dock posts and moored boats (rings under the sand are simply hidden by it)
+  const posts = [];
+  for (const it of layout.items) {
+    const { cx, cz } = geom(it), a = (it.rot & 3) * (Math.PI / 2), cs = Math.cos(a), sn = Math.sin(a);
+    if (it.type === "dock")
+      for (const lz of [-2.8, -0.9, 1, 2.85]) for (const lx of [-0.92, 0.92]) posts.push({ x: cx + lx * cs + lz * sn, z: cz - lx * sn + lz * cs, r: 0.12 });
+    if (it.type === "boat") posts.push({ x: cx, z: cz, r: 0.75 });
+  }
+  beach.setPosts(posts);
+  // grass, flowers, bushes and the stepping-stone path dodge the furniture; bushes are solid
+  const rects = layout.items.filter((it) => CATALOG[it.type] && it.type !== "floor_label").map((it) => ({ ...geom(it), item: it }));
+  solids.push(...nature.decorate(rects, layout.items));
+  // bounds cover the whole island (beach.fit: rx = LW/2 + 16, rz = LD/2 + 16, plus the shore wobble)
+  grid = makeGrid(solids, -20, -20, LW + 20, LD + 26, 0.3);
+  // the sea isn't walkable: without this a route to the dock cut across the water and the walker,
+  // clamped back to the shore every step, got stuck
+  const probe = { x: 0, z: 0 };
+  blockWhere(grid, (x, z) => {
+    probe.x = x;
+    probe.z = z;
+    beach.keepOnIsland(probe, piers);
+    return Math.abs(probe.x - x) + Math.abs(probe.z - z) > 0.01;
+  });
   fitRoof();
+  collectGlows();
 }
 function applyLayout(l) {
   layout = structuredClone(l);
@@ -281,10 +377,90 @@ function updateRoof(dt) {
 
 const roofOn = () => roofAlpha > 0.5;
 
+// ---------- night lights ----------
+// Every glowing thing (lamps, tiki torches, plus soft "ceiling" lights spread over the office) is a light
+// source; a fixed pool of point lights is handed to the ones nearest the camera each frame. The pool size never
+// changes, because changing the number of lights in a scene recompiles every shader.
+let glows = [];
+const lightPool = Array.from({ length: HIGH ? 10 : 0 }, () => {
+  const l = new THREE.PointLight("#ffd59a", 0, 7, 2);
+  scene.add(l);
+  return l;
+});
+function collectGlows() {
+  glows = layout.items.filter((it) => CATALOG[it.type]?.glow).map((it) => {
+    const { cx, cz } = geom(it), g = CATALOG[it.type].glow;
+    return { x: cx, y: g.y, z: cz, color: new THREE.Color(g.color), power: g.power, dist: g.dist, flicker: g.flicker, ph: Math.random() * 9 };
+  });
+  const r = roofRect;
+  // lamps under the roof count as indoor: see updateNight
+  for (const g of glows) {
+    g.indoor = !!r && g.x > r.minX && g.x < r.maxX && g.z > r.minZ && g.z < r.maxZ;
+    if (!g.indoor) continue;
+    // lamps hug walls; a point light 0.4 m from a wall blows its far side out (same wrap-around as
+    // above), so the light itself sits a little further into the room than the lamp
+    const cx = (r.minX + r.maxX) / 2, cz = (r.minZ + r.maxZ) / 2, d = Math.hypot(cx - g.x, cz - g.z) || 1;
+    g.x += ((cx - g.x) / d) * Math.min(0.8, d);
+    g.z += ((cz - g.z) / d) * Math.min(0.8, d);
+  }
+  if (r) {
+    const nx = Math.max(1, Math.round((r.maxX - r.minX) / 7)), nz = Math.max(1, Math.round((r.maxZ - r.minZ) / 6));
+    for (let i = 0; i < nx; i++)
+      for (let j = 0; j < nz; j++)
+        glows.push({
+          x: r.minX + ((i + 0.5) * (r.maxX - r.minX)) / nx, y: 2.25, z: r.minZ + ((j + 0.5) * (r.maxZ - r.minZ)) / nz,
+          color: new THREE.Color("#ffe6c4"), power: 3.2, dist: 8, ph: 0, indoor: true,
+        });
+  }
+}
+// the glass texture is sky-blue, so the night tint leans hard to red to come out lamplight-yellow
+const warmGlass = new THREE.Color(1.7, 1.05, 0.42), tmpColor = new THREE.Color(), seaLight = new THREE.Color();
+let lastNight = -1;
+function updateNight(t) {
+  const n = sky.state.night;
+  setNightLevel(n);
+  beach.setPalette(sky.state.sea, scene.fog.color);
+  seaLight.copy(sky.hemi.color).multiplyScalar(sky.hemi.intensity * 0.5).add(tmpColor.copy(sky.sun.color).multiplyScalar(sky.sun.intensity * 0.26));
+  beach.setLight(seaLight, 1 - n * 0.75); // moonlight still glints a little
+  if (Math.abs(n - lastNight) > 0.005) {
+    lastNight = n;
+    // windows light up warm from inside (wall/window materials are per-item clones, so walk them)
+    for (const g of groups.values())
+      g.traverse((m) => {
+        const mat = m.material;
+        if (!mat?.userData?.glass) return;
+        // cloned materials carry baseColor through JSON, which turns a Color into its hex number
+        const b = mat.userData.baseColor;
+        if (typeof b === "number") mat.color.setHex(b);
+        else if (b?.isColor) mat.color.copy(b);
+        else mat.color.setRGB(1, 1, 1);
+        mat.color.lerp(tmpColor.copy(warmGlass).multiplyScalar(1.3), n);
+      });
+  }
+  if (!lightPool.length) return;
+  const f = build.on ? build.focus : me.pos;
+  // Indoor lights only shine while the roof is lifted off. Toon shading wraps light round to surfaces
+  // facing away (dot(N,L)·0.5+0.5) and point lights cast no shadows, so a lamp under the roof would
+  // paint bright blobs on the roof's top. With the roof on, the whole pool goes to the outdoor torches.
+  const inside = 1 - roofAlpha;
+  const near = n > 0.02
+    ? glows.filter((g) => !g.indoor || inside > 0.01).map((g) => [g, (g.x - f.x) ** 2 + (g.z - f.z) ** 2]).sort((a, b) => a[1] - b[1])
+    : [];
+  lightPool.forEach((l, i) => {
+    const g = near[i]?.[0];
+    if (!g) return void (l.intensity = 0);
+    l.position.set(g.x, g.y, g.z);
+    l.color.copy(g.color);
+    l.distance = g.dist;
+    const flick = g.flicker ? 0.85 + Math.sin(t * 13 + g.ph) * 0.08 + Math.sin(t * 5.7 + g.ph) * 0.07 : 1;
+    l.intensity = g.power * n * flick * (g.indoor ? inside : 1);
+  });
+}
+
 applyLayout(defaultLayout());
 
 // ---------- characters ----------
-function makeTag(name, y = 1.62) {
+function makeTag(name, y = 1.78) { // above the head and any hat
   const el = document.createElement("div");
   el.className = "tag";
   el.innerHTML = `<div class="bubble" hidden></div><span class="name"></span>`;
@@ -305,6 +481,12 @@ function dress(ent, look, name) {
   if (ent.char) ent.holder.remove(ent.char.root), disposeTree(ent.char.root);
   ent.char = buildCharacter(look);
   ent.holder.add(ent.char.root);
+  // little sand/dust puffs from footsteps outdoors (and bigger ones when running)
+  ent.char.onStep = (run) => {
+    const p = ent.holder.position, r = roofRect;
+    const indoors = r && p.x > r.minX && p.x < r.maxX && p.z > r.minZ && p.z < r.maxZ;
+    if (!indoors && p.y < 0.05) nature.puff(p.x, p.z, run ? 3 : 1);
+  };
   if (!ent.tag) ent.holder.add((ent.tag = makeTag(name)));
   ent.tag.element.lastChild.textContent = name;
 }
@@ -530,8 +712,8 @@ function collide(p) {
       else p.z = b.maxZ + R;
     }
   }
-  p.x = clamp(p.x, -12, LW + 12);
-  p.z = clamp(p.z, -12, LD + 16);
+  p.x = clamp(p.x, -20, LW + 20);
+  p.z = clamp(p.z, -20, LD + 26);
   beach.keepOnIsland(p, piers);
 }
 
@@ -567,11 +749,15 @@ function nearest() {
 }
 
 // where to stand to use an item: on it (chairs, beanbags) or just in front of it
+// (a spot out at sea, like the middle of the moored boat, is pulled to the nearest sand or dock)
 function approachPoint({ it, def, r }) {
-  if (def.solid === false && def.action !== "talk") return { x: (r.minX + r.maxX) / 2, z: (r.minZ + r.maxZ) / 2 };
+  if (def.solid === false && def.action !== "talk") return beach.keepOnIsland({ x: (r.minX + r.maxX) / 2, y: 0, z: (r.minZ + r.maxZ) / 2 }, piers);
   const bx = (r.minX + r.maxX) / 2, bz = (r.minZ + r.maxZ) / 2, pad = def.action === "talk" ? 0.4 : 0.5;
   const [x, z] = [[bx, r.maxZ + pad], [r.maxX + pad, bz], [bx, r.minZ - pad], [r.minX - pad, bz]][it.rot & 3];
-  return { x, y: 0, z };
+  // never a spot inside other furniture (the receptionist's front is the reception desk): nearest free floor
+  const p = beach.keepOnIsland({ x, y: 0, z }, piers);
+  const f = freeSpot(grid, p.x, p.z);
+  return { x: f.x, y: 0, z: f.z };
 }
 function goTo(p, act = null) {
   if (me.sitting) stand();
@@ -595,6 +781,12 @@ function sitOn({ it, def, r }) {
   }
   me.pos.copy(best).setY(def.seat - 0.47);
   me.face = (it.rot & 3) * (Math.PI / 2);
+  me.lounge = !!def.lounge;
+  // deep seats (sofa, beanbag): slide toward the front edge so the knees clear it and the shins hang
+  // in front instead of through the base (the chair's 0.25 m front is the baseline)
+  const fwd = Math.max(0, (def.front ?? 0.25) - 0.25);
+  me.pos.x += Math.sin(me.face) * fwd;
+  me.pos.z += Math.cos(me.face) * fwd;
   me.sitting = true;
   path = null;
 }
@@ -823,11 +1015,12 @@ function updateMe(dt, t) {
 
   const emoting = me.emote && performance.now() < me.emote.until;
   const rowing = me.mode === "boat" && moving;
-  me.anim = rowing ? "row" : me.mode ? me.mode : me.sitting ? "sit" : emoting ? me.emote.anim : me.pos.y > 0.01 ? "idle" : moving ? (run ? "run" : "walk") : "idle";
+  me.anim = rowing ? "row" : me.mode ? me.mode : me.sitting ? (me.lounge ? "lounge" : "sit") : emoting ? me.emote.anim : me.pos.y > 0.01 ? "idle" : moving ? (run ? "run" : "walk") : "idle";
   me.holder.position.copy(me.pos);
   me.holder.rotation.y = me.face;
-  me.char.root.position.y = me.mode === "boat" ? -0.25 : 0; // sit on the boat seat, not above it
-  me.char.update(dt, t, rowing ? "row" : me.mode ? "sit" : me.anim);
+  me.char.root.position.y = me.mode === "boat" ? me.char.boatY : 0;
+  me.char.root.position.z = me.mode === "boat" ? me.char.boatZ : 0; // on the rear thwart, legs toward the middle // sit on the boat seat, not above it
+  me.char.update(dt, t, rowing ? "row" : me.mode === "boat" ? "boat" : me.mode ? "sit" : me.anim);
   if (me.mode === "boat") rowOars(myBoat, me.char);
 
   if ((netT += dt) > 0.1) {
@@ -853,8 +1046,9 @@ function updateOthers(dt, t) {
       if (o.prop) o.holder.add(o.prop);
       o.propFor = game;
     }
-    o.char.root.position.y = game === "boat" ? -0.25 : 0;
-    o.char.update(dt, t, o.a === "row" ? "row" : game ? "sit" : o.a);
+    o.char.root.position.y = game === "boat" ? o.char.boatY : 0;
+    o.char.root.position.z = game === "boat" ? o.char.boatZ : 0;
+    o.char.update(dt, t, o.a === "row" ? "row" : game === "boat" ? "boat" : game ? "sit" : o.a);
     if (game === "boat") rowOars(o.prop, o.char);
   }
 }
@@ -1341,6 +1535,7 @@ addEventListener("keydown", (e) => {
   if (k === " ") e.preventDefault(), jump();
   else if (k === "e" && !build.on) interact();
   else if (k === "v" && !build.on) setView(view === "iso" ? "third" : "iso");
+  else if (k === "t") cycleTime();
   else if (k === "b") toggleBuild();
   else if (k === "1") emote("wave");
   else if (k === "2") emote("dance");
@@ -1409,12 +1604,43 @@ on("#session", () => {
 });
 if (!store.get("name")) openCreator();
 
+// ---------- time of day + quality HUD ----------
+// the chip shows the current phase and what's next ("☀️ Noon → Afternoon"); click (or T) to step through
+// Auto (real-time cycle, starts at your local time) → Morning → Noon → Sunset → Night
+const timeParam = new URLSearchParams(location.search).get("time");
+sky.setMode(PRESETS.some((p) => p.id === timeParam) ? timeParam : store.get("time") || "auto");
+function cycleTime() {
+  const i = PRESETS.findIndex((p) => p.id === sky.state.mode);
+  const next = PRESETS[(i + 1) % PRESETS.length];
+  sky.setMode(next.id);
+  store.set("time", next.id);
+  ui.toast(next.id === "auto" ? "🔄 Time flows: one day every 8 minutes" : `${next.icon} ${next.label}`);
+}
+let chipKey = "";
+function updateTimeChip() {
+  const h = sky.state.hour, ph = phaseOf(h), mode = sky.state.mode;
+  const clock = `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.floor((h % 1) * 60)).padStart(2, "0")}`;
+  const key = `${ph.name}|${clock}|${mode}`;
+  if (key === chipKey) return;
+  chipKey = key;
+  ui.setTime({ icon: ph.icon, name: ph.name, next: ph.next, clock, auto: mode === "auto" });
+}
+on("#time", cycleTime);
+ui.setQuality(QUALITY);
+on("#btn-quality", () => {
+  store.set("quality", HIGH ? "low" : "high");
+  const u = new URL(location.href);
+  u.searchParams.delete("q");
+  location.href = u.toString(); // effects are set up once at start, so switching reloads
+});
+
 // ---------- loop ----------
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
   if (composer) composer.setPixelRatio(renderer.getPixelRatio()), composer.setSize(innerWidth, innerHeight);
   labels.setSize(innerWidth, innerHeight);
   persp.aspect = innerWidth / innerHeight;
+  if (tilt) tilt.uniforms.aspect.value = persp.aspect;
   persp.updateProjectionMatrix();
 }
 setupComposer(camera());
@@ -1423,7 +1649,8 @@ resize();
 
 let last = performance.now(), nearMarker = null;
 const people = [];
-renderer.setAnimationLoop((now) => {
+renderer.setAnimationLoop((now) => frame(now));
+function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.05), t = now / 1000;
   last = now;
   updateMe(dt, t);
@@ -1437,6 +1664,19 @@ renderer.setAnimationLoop((now) => {
   for (const g of tickers) g.userData.tick(t, people);
   fishTick(t, now);
   beach.tick(t);
+  sky.update(dt, t, camera());
+  nature.tick(dt, t, sky.state.night, people);
+  updateNight(t);
+  updateTimeChip();
+  if (bloom) {
+    const n = sky.state.night;
+    // by day only real highlights (sun glints, foam) cross the threshold; at night the glow materials do
+    bloom.strength = 0.14 + n * 0.66;
+    bloom.threshold = 1.35 - n * 0.6;
+    grade.uniforms.tint.value.copy(sky.state.tint);
+    grade.uniforms.sat.value = sky.state.sat;
+    grade.uniforms.vignette.value = 0.2 + n * 0.15;
+  }
   for (const g of groups.values()) {
     if (!g.userData.hop) continue;
     const h = (now - g.userData.hop) / 1000;
@@ -1464,7 +1704,13 @@ renderer.setAnimationLoop((now) => {
     hiddenForAO.length = 0;
   } else effect.render(scene, camera());
   labels.render(scene, camera());
-});
+}
 
 // debug handle so you (or automated QA) can inspect state from the console
-window.__office = { me, layout: () => layout, others, build };
+// step(n, ms) advances n frames by hand (QA in a background tab, where the browser throttles rendering)
+window.__office = {
+  me, layout: () => layout, others, build, sky, renderer, scene, cam, setView, THREE, camera, get composer() { return composer; },
+  step(n = 1, ms = 16) { for (let i = 0; i < n; i++) frame(last + ms); },
+  // collision QA: everything the walker and path-finder use
+  nav: () => ({ solids, actables, grid, piers, findPath, approachPoint, geom, CATALOG, beach, R, collide }),
+};

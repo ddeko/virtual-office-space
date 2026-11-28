@@ -279,3 +279,18 @@ export function showSelection(it) {
 
 $("#office-name").textContent = PROFILE.officeName;
 document.title = `${PROFILE.officeName} · Portfolio`;
+
+// ---------- time of day + quality ----------
+export function setTime({ icon, name, next, clock, auto }) {
+  const b = $("#time");
+  b.querySelector(".ico").textContent = icon;
+  b.querySelector(".now").textContent = name;
+  b.querySelector(".next").textContent = next;
+  b.querySelector(".clock").textContent = auto ? `🔄 ${clock}` : `📌 ${clock}`;
+  b.title = auto ? "Time flows on its own. Click to pick a time of day (T)" : "Time is pinned. Click for the next one (T)";
+}
+export const setQuality = (q) => {
+  const b = $("#btn-quality");
+  b.querySelector(".lbl").textContent = q === "high" ? " High" : " Low";
+  b.title = q === "high" ? "Graphics: High (AO, bloom, grass, night lights). Click for Low" : "Graphics: Low (faster). Click for High";
+};

@@ -304,3 +304,37 @@ article.card a, .contacts a { font-weight: 600; color: var(--ink); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- time of day chip (a row inside the office card) ---------- */
+.timechip {
+  cursor: pointer; margin-top: 6px; justify-self: start;
+  display: flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px;
+  font: inherit; font-weight: 600; font-size: 13px; background: #fff;
+  border: 2px solid var(--ink); border-radius: 999px;
+}
+.timechip:hover { background: var(--paper-2); }
+.timechip .ico {
+  display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  border: 2px solid var(--ink); background: linear-gradient(#9fe0ff, #e9f8ff); font-size: 13px;
+}
+.timechip .now, .timechip .arrow { color: var(--muted); font-weight: 500; }
+.timechip .clock { margin-left: 2px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .timechip { font-size: 12px; }
+  .timechip .next, .timechip .arrow { display: none; }
+  .timechip .now { color: var(--ink); font-weight: 600; }
+  /* small screens: station badges shrink and drop their labels (the one you're next to keeps it), so they
+     stop stacking on each other, on name tags and under the button column */
+  .marker .mk { scale: 0.74; }
+  .marker b { display: none; }
+  .marker.near .mk { scale: 0.9; }
+  .marker.near b { display: block; }
+  .tag .name { font-size: 12px; padding: 1px 7px; }
+  /* toasts sit above the chat instead of under the office card */
+  #toast { top: auto !important; bottom: 132px; max-width: calc(100vw - 96px) !important; }
+}
+@media (max-width: 380px) {
+  .hud-left small { display: none; } /* "portfolio · virtual office": the name says it */
+  .hud-left strong { font-size: 14px; }
+  .chips .chip { font-size: 11px; padding: 1px 7px; }
+}

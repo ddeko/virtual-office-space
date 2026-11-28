@@ -8,8 +8,23 @@ bun run dev        # http://localhost:3000
 ```
 
 ## Controls
-WASD / arrows, or click/tap to walk (the character routes around walls and furniture) · Shift run · Space jump · drag to orbit · wheel / pinch zoom · **E** or tap the prompt to interact · Enter chat · 1 wave · 2 dance · **V** switch between 3rd person and iso · **B** build mode.
+WASD / arrows, or click/tap to walk (the character routes around walls and furniture) · Shift run · Space jump · drag to orbit · wheel / pinch zoom · **E** or tap the prompt to interact · Enter chat · 1 wave · 2 dance · **V** switch between 3rd person and iso · **T** time of day · **B** build mode.
 On touch screens you get a joystick and a jump button.
+
+## Look & feel
+- **Time of day**: the ☀️ chip (or **T**) steps through Auto → Morning → Noon → Sunset → Night. Auto starts at your local time and runs a full day every 8 minutes. `?time=night` pins it from the URL.
+- **Graphics**: the ✨ button switches High (ambient occlusion, bloom, wind-swept grass, night lamp lights, 4K shadows) and Low (for phones; touch devices start here). `?q=low` / `?q=high` override it.
+- **Look**: no ink outlines, smooth shading, soft blurred shadows and a light tilt-shift blur, after the reference video. `?ink=1` brings back the old doodle outlines.
+- `src/sky.js` holds the sky, sun/moon and the time-of-day palette; `src/nature.js` the meadow, grass, bushes, path and wildlife.
+
+## 3D models (Blender)
+Every prop, plant and animal is modelled by Python scripts in `tools/blender/assets/` and exported to `public/models/*.glb`. Rebuild them headless (about 3 s):
+```bash
+"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --factory-startup -P tools/blender/build.py            # all
+"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --factory-startup -P tools/blender/build.py -- palm dock  # some
+"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --factory-startup -P tools/blender/render_sheet.py -- sheet.png  # contact sheet
+```
+The game swaps the Blender materials for its toon ones by name (`Main*` takes the item's colour, `Skin`/`Shirt`/`Hair`… the visitor's look, `Flat*` is unlit, emissive glows at night). If a model is missing it falls back to the old code-built shape; `?models=0` forces that fallback everywhere.
 
 ## Where things live
 | File | What |

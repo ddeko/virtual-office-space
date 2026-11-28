@@ -30,6 +30,10 @@
         <button id="session" class="chip" title="Switch session">🚪 lobby</button>
         <span id="online" class="chip">connecting…</span>
       </div>
+      <!-- lives inside the card so it can never overlap it, at any screen size -->
+      <button id="time" class="timechip" aria-label="Time of day">
+        <span class="ico">☀️</span><span class="now">Noon</span><span class="arrow">→</span><span class="next">Afternoon</span><small class="clock"></small>
+      </button>
     </header>
 
     <nav class="hud hud-right">
@@ -38,6 +42,7 @@
       <button id="btn-view" class="btn" aria-label="Switch camera view">🎥<span class="lbl"> 3rd person</span></button>
       <button id="btn-build" class="btn" aria-label="Build mode" aria-pressed="false">🔨<span class="lbl"> Build</span></button>
       <button id="btn-invite" class="btn" aria-label="Copy invite link">🔗<span class="lbl"> Invite</span></button>
+      <button id="btn-quality" class="btn" aria-label="Graphics quality">✨<span class="lbl"> High</span></button>
     </nav>
 
     <div class="hud emotes">
@@ -49,7 +54,7 @@
     <button id="prompt" class="card" hidden></button>
 
     <div id="stick" class="hud" aria-hidden="true"><div class="knob"></div></div>
-    <p class="hint">WASD / arrows or click the floor to walk · Shift run · Space jump · drag to look · E interact · Enter chat · V view</p>
+    <p class="hint">WASD / arrows or click the floor to walk · Shift run · Space jump · drag to look · E interact · Enter chat · V view · T time of day</p>
 
     <div class="chatbox">
       <ul id="chatlog"></ul>

@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { rename, unlink } from "node:fs/promises";
+import { readdir, rename, stat, unlink } from "node:fs/promises";
 import index from "./index.html";
 
 const PROD = process.env.NODE_ENV === "production";
@@ -72,11 +72,29 @@ function allowed(d: Data) {
   return ++d.hits <= 30;
 }
 
+async function modelManifest() {
+  const out: Record<string, number> = {};
+  for (const f of await readdir("public/models").catch(() => [] as string[]))
+    if (f.endsWith(".glb")) out[f.slice(0, -4)] = Math.round((await stat(`public/models/${f}`)).mtimeMs);
+  return out;
+}
+
 const server = Bun.serve<Data, {}>({
   port: Number(process.env.PORT || 3000),
   development: !PROD,
   routes: {
     "/": index,
+    // { "palm": <mtime>, … }: the client adds ?v=<mtime> to each model URL, so a rebuilt model is never
+    // served from a stale browser cache
+    "/models/manifest.json": async () => Response.json(await modelManifest(), { headers: { "Cache-Control": "no-store" } }),
+    // Blender-made models (tools/blender → public/models). Plain names only: no paths, no traversal.
+    "/models/:file": (req) => {
+      const f = req.params.file;
+      if (!/^[a-z0-9_-]+\.glb$/.test(f)) return new Response("Not found", { status: 404 });
+      const file = Bun.file(`public/models/${f}`);
+      // the URL carries ?v=<mtime> (see /models/manifest.json), so a long cache is safe
+      return new Response(file, { headers: { "Content-Type": "model/gltf-binary", "Cache-Control": "public, max-age=31536000, immutable" } });
+    },
     "/ws": (req, server) => {
       const s = (new URL(req.url).searchParams.get("s") || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24) || "lobby";
       const data: Data = { id: crypto.randomUUID().slice(0, 8), s, hits: 0, win: 0, lastLook: 0, lastSave: 0 };

@@ -14,6 +14,14 @@ export function makeGrid(solids, minX, minZ, maxX, maxZ, r) {
   return { w, h, minX, minZ, block };
 }
 
+// block every cell whose centre fails walkable(x, z) (e.g. open sea: paths must follow the dock out)
+export function blockWhere(g, unwalkable) {
+  for (let z = 0; z < g.h; z++)
+    for (let x = 0; x < g.w; x++)
+      if (unwalkable(g.minX + (x + 0.5) * CELL, g.minZ + (z + 0.5) * CELL)) g.block[z * g.w + x] = 1;
+  return g;
+}
+
 const cellOf = (g, x, z) => [
   Math.min(g.w - 1, Math.max(0, Math.floor((x - g.minX) / CELL))),
   Math.min(g.h - 1, Math.max(0, Math.floor((z - g.minZ) / CELL))),

@@ -4,8 +4,9 @@ import * as THREE from "three";
 import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { LOOK, buildCharacter } from "./character.js";
-import { FONT, INK, ball, box, canvasMat, cone, cyl, flat, mesh, plane, put, rnd, shade, signMat, toon } from "./kit.js";
+import { FONT, INK, ball, blobGeo, box, canvasMat, cone, cyl, flat, glow, mergeInto, mesh, placed, plane, put, rnd, shade, signMat, toon, toonVC } from "./kit.js";
 import { PROFILE } from "./data.js";
+import { model } from "./models.js";
 
 export const W = 24, D = 18;
 const METAL = "#8a7a9e";
@@ -20,7 +21,7 @@ const screenMat = () =>
       g.fillStyle = cols[i % cols.length];
       g.fillRect(18 + (i % 3) * 14, 18 + i * 19, 40 + rnd(i) * 150, 9);
     }
-  }, "screen");
+  }, "screen", 0.9);
 
 const boardMat = () =>
   canvasMat(512, 320, (g, w, h) => {
@@ -45,7 +46,7 @@ const boardMat = () =>
     }
   }, "whiteboard");
 
-const glassMat = () =>
+const glassBase = () =>
   canvasMat(128, 128, (g, w, h) => {
     const grd = g.createLinearGradient(0, 0, 0, h);
     grd.addColorStop(0, "rgba(150,220,255,0.6)");
@@ -61,7 +62,13 @@ const glassMat = () =>
       g.lineTo(x + 60, 0);
       g.fill();
     }
-  }, "glass");
+  }, "glass", 0.6);
+// windows light up warm at night (main.js finds them, including faded clones, by this flag)
+const glassMat = () => {
+  const m = glassBase();
+  m.userData.glass = true;
+  return m;
+};
 
 const arcadeMat = () =>
   canvasMat(128, 128, (g) => {
@@ -74,7 +81,7 @@ const arcadeMat = () =>
     g.fillText("COIN", 64, 66);
     g.fillStyle = "#ff8fb1";
     for (let i = 0; i < 5; i++) g.fillRect(18 + i * 20, 90, 12, 12);
-  }, "arcade");
+  }, "arcade", 0.9);
 
 // palm frond: a long arched strip folded along its spine, with a zig-zag edge for the leaflets
 function frondGeo(len, droop) {
@@ -114,6 +121,20 @@ function slab(shape, depth, color) {
   return mesh(geo, color);
 }
 export function boatMesh(c = "#ff8a7a") {
+  // Blender rowboat: the two oars are separate parts the rower's hands lever (see rowOars)
+  const m = model("boat", { colors: { Main: c } });
+  if (m) {
+    const oars = [m.getObjectByName("oar_l"), m.getObjectByName("oar_r")];
+    if (oars[0] && oars[1]) {
+      m.userData.oars = oars.map((oar, i) => {
+        const s = i ? 1 : -1;
+        oar.userData = { s, lock: new THREE.Vector3(s * 0.5, 0.33, 0.1) };
+        placeOar(oar, new THREE.Vector3(s * 0.15, 0.36, 0.3));
+        return oar;
+      });
+      return m;
+    }
+  }
   const g = G();
   // keel (narrower, under water) + walls (a ring) + wooden floor that hides the water inside
   put(g, slab(hullShape(0.86), 0.16, shade(c, -0.3)), 0, -0.16, 0);
@@ -236,6 +257,8 @@ export const CATALOG = Object.assign(Object.create(null), {
         }
         return hinge;
       });
+      mergeInto(g, leaves); // static frame → a few draws; each swinging leaf → a few more
+      leaves.forEach((h) => mergeInto(h));
       const v = new THREE.Vector3();
       let open = 0, last = 0, swing = 0;
       g.userData.tick = (t, people = []) => {
@@ -287,7 +310,7 @@ export const CATALOG = Object.assign(Object.create(null), {
     },
   },
   chair: {
-    name: "Chair", icon: "🪑", w: 1, d: 1, color: "#7b8cff", solid: false, action: "sit", seat: 0.5, cat: "office",
+    name: "Chair", icon: "🪑", w: 1, d: 1, color: "#7b8cff", solid: false, action: "sit", seat: 0.5, front: 0.25, cat: "office",
     build(c) {
       const g = G();
       put(g, cyl(0.22, 0.22, 0.04, METAL), 0, 0.03, 0);
@@ -331,19 +354,73 @@ export const CATALOG = Object.assign(Object.create(null), {
   },
   lamp: {
     name: "Floor lamp", icon: "💡", w: 1, d: 1, color: "#ffd166", box: [0.4, 0.4], cat: "decor",
+    glow: { y: 1.3, color: "#ffd59a", power: 4, dist: 6 },
     build(c) {
       const g = G();
       put(g, cyl(0.16, 0.19, 0.05, METAL), 0, 0.025, 0);
       put(g, cyl(0.025, 0.025, 1.4, METAL), 0, 0.72, 0);
-      put(g, cyl(0.13, 0.26, 0.3, c), 0, 1.5, 0);
-      put(g, ball(0.08, flat("#fff3b0")), 0, 1.38, 0);
+      put(g, mesh(new THREE.CylinderGeometry(0.13, 0.26, 0.3, 18, 1, true), toon(c, THREE.DoubleSide)), 0, 1.5, 0);
+      put(g, ball(0.08, glow("#fff3b0", 3)), 0, 1.42, 0);
+      return g;
+    },
+  },
+  tiki_torch: {
+    name: "Tiki torch", icon: "🔥", w: 1, d: 1, color: "#b5854f", box: [0.25, 0.25], cat: "beach",
+    glow: { y: 1.75, color: "#ffa257", power: 6, dist: 6.5, flicker: true },
+    build(c) {
+      const g = G();
+      put(g, cyl(0.04, 0.055, 1.5, c, 8), 0, 0.75, 0);
+      for (const y of [0.4, 0.9, 1.3]) put(g, cyl(0.06, 0.06, 0.04, shade(c, -0.35), 8), 0, y, 0);
+      put(g, cyl(0.1, 0.07, 0.22, "#8a5a32", 10), 0, 1.58, 0);
+      put(g, cyl(0.11, 0.11, 0.03, "#3a3350", 10), 0, 1.69, 0);
+      const flame = put(g, G(), 0, 1.72, 0);
+      put(flame, cone(0.085, 0.3, glow("#ff9a3c", 3.5), 8), 0, 0.15, 0);
+      put(flame, cone(0.05, 0.2, glow("#ffe08a", 4), 8), 0, 0.11, 0.01);
+      mergeInto(g, [flame]); // only the flame moves
+      g.userData.tick = (t) => {
+        const f = 1 + Math.sin(t * 17 + c.length) * 0.08 + Math.sin(t * 7.3) * 0.06;
+        flame.scale.set(1 / f, f, 1 / f);
+        flame.rotation.z = Math.sin(t * 5.1) * 0.08;
+      };
+      return g;
+    },
+  },
+  bush: {
+    name: "Bush", icon: "🌿", w: 1, d: 1, color: "#5cbf73", box: [0.7, 0.7], cat: "decor",
+    build(c, it) {
+      const g = G();
+      const seed = (it.x || 0) * 3.1 + (it.z || 0) * 7.7;
+      const lo = shade(c, -0.42), hi = shade(c, 0.32);
+      const geos = [[0, 0.36, 0, 0.42], [0.26, 0.3, 0.12, 0.3], [-0.24, 0.28, -0.08, 0.3], [0.04, 0.6, -0.04, 0.28]]
+        .map(([x, y, z, r], i) => placed(blobGeo(r, seed + i * 5.3, { lo, hi, detail: 2 }), x, y, z));
+      put(g, mesh(mergeGeometries(geos), toonVC()), 0, 0, 0);
+      geos.forEach((x) => x.dispose());
+      // a few blossoms tucked into the leaves
+      if (rnd(seed) > 0.4)
+        for (let i = 0; i < 5; i++) {
+          const a = rnd(seed + i) * Math.PI * 2, r = 0.3 + rnd(seed + i * 3) * 0.14;
+          put(g, ball(0.045, ["#fff7e6", "#ffb3d1", "#ffd166"][i % 3], 6), Math.cos(a) * r, 0.42 + rnd(i + seed) * 0.25, Math.sin(a) * r);
+        }
+      return g;
+    },
+  },
+  boulder: {
+    name: "Mossy rock", icon: "🪨", w: 1, d: 1, color: "#a9a3b8", box: [0.8, 0.7], cat: "decor",
+    build(c, it) {
+      const g = G();
+      const seed = (it.x || 0) * 5.3 + (it.z || 0) * 1.7;
+      const rock = blobGeo(0.5, seed, { lo: shade(c, -0.3), hi: shade(c, 0.25), detail: 1, lump: 0.28, squash: 0.7 });
+      const moss = blobGeo(0.42, seed + 2, { lo: "#4f9a5e", hi: "#9be07a", detail: 1, lump: 0.25, squash: 0.35 });
+      put(g, mesh(mergeGeometries([placed(rock, 0, 0.26, 0), placed(moss, 0.04, 0.5, -0.02)]), toonVC()), 0, 0, 0, 0, rnd(seed) * 6, 0);
+      rock.dispose();
+      moss.dispose();
       return g;
     },
   },
 
   // ---------- lounge ----------
   sofa: {
-    name: "Sofa", icon: "🛋️", w: 3, d: 1, color: "#ff9ecf", action: "sit", seat: 0.5, cat: "lounge",
+    name: "Sofa", icon: "🛋️", w: 3, d: 1, color: "#ff9ecf", action: "sit", seat: 0.53, front: 0.43, cat: "lounge",
     build(c) {
       const g = G();
       put(g, box(2.8, 0.3, 0.85, c, 0.08), 0, 0.25, 0);
@@ -355,7 +432,7 @@ export const CATALOG = Object.assign(Object.create(null), {
     },
   },
   beanbag: {
-    name: "Beanbag", icon: "🫘", w: 1, d: 1, color: "#6ec6b8", solid: false, action: "sit", seat: 0.3, cat: "lounge",
+    name: "Beanbag", icon: "🫘", w: 1, d: 1, color: "#6ec6b8", solid: false, action: "sit", seat: 0.5, front: 0.32, lounge: true, cat: "lounge", // you sink in and stretch your legs out
     build(c) {
       const g = G();
       put(g, ball(0.42, c, 24), 0, 0.26, 0).scale.set(1, 0.62, 1);
@@ -402,12 +479,32 @@ export const CATALOG = Object.assign(Object.create(null), {
     },
   },
   tree: {
-    name: "Tree", icon: "🌳", w: 1, d: 1, color: "#7fd18b", box: [0.4, 0.4], cat: "decor",
+    name: "Tree", icon: "🌳", w: 1, d: 1, color: "#6cc56a", box: [0.4, 0.4], cat: "decor",
+    // a big fluffy broadleaf: tapered trunk that forks into two limbs, crown of noisy leaf clumps
+    build(c, it) {
+      const g = G();
+      const seed = (it.x || 0) * 2.3 + (it.z || 0) * 4.1, s = 0.9 + rnd(seed) * 0.35;
+      const bark = "#9a6a44";
+      put(g, cyl(0.13 * s, 0.22 * s, 1.5 * s, bark, 10), 0, 0.75 * s, 0);
+      put(g, cyl(0.24 * s, 0.32 * s, 0.18, shade(bark, -0.15), 10), 0, 0.09, 0); // root flare
+      for (const [rz, rx, l] of [[0.55, 0.1, 0.9], [-0.5, -0.15, 0.8], [0.1, 0.6, 0.7]])
+        put(g, cyl(0.05 * s, 0.1 * s, l * s, bark, 8), Math.sin(rz) * 0.3 * s, 1.55 * s, Math.sin(rx) * 0.3 * s, rx, 0, -rz);
+      const lo = shade(c, -0.45), hi = shade(c, 0.35);
+      const clumps = [[0, 2.35, 0, 0.95], [0.75, 2.0, 0.2, 0.62], [-0.7, 2.05, -0.15, 0.66], [0.15, 2.05, 0.7, 0.6],
+        [-0.15, 2.1, -0.72, 0.6], [0.35, 2.9, -0.1, 0.6], [-0.4, 2.75, 0.3, 0.5]];
+      const geos = clumps.map(([x, y, z, r], i) => placed(blobGeo(r * s, seed + i * 3.7, { lo, hi, detail: 3 }), x * s, y * s, z * s));
+      put(g, mesh(mergeGeometries(geos), toonVC()), 0, 0, 0);
+      geos.forEach((x) => x.dispose());
+      return g;
+    },
+  },
+  pine: {
+    name: "Fir tree", icon: "🌲", w: 1, d: 1, color: "#3d7f4c", box: [0.35, 0.35], cat: "decor",
+    // procedural stand-in when the Blender model isn't loaded: stacked cones
     build(c) {
       const g = G();
-      put(g, cyl(0.1, 0.15, 1.1, "#a8703f"), 0, 0.55, 0);
-      for (const [x, y, z, r] of [[0, 1.5, 0, 0.6], [0.35, 1.25, 0.1, 0.4], [-0.3, 1.3, -0.1, 0.42], [0.05, 1.95, 0, 0.38]])
-        put(g, ball(r, c), x, y, z);
+      put(g, cyl(0.07, 0.14, 2.2, "#9a6a44"), 0, 1.1, 0);
+      [[0.6, 1.0], [1.05, 0.8], [1.5, 0.6], [1.95, 0.42], [2.35, 0.26]].forEach(([y, r], i) => put(g, cone(r, 0.7, i % 2 ? c : shade(c, 0.15)), 0, y, 0));
       return g;
     },
   },
@@ -435,11 +532,11 @@ export const CATALOG = Object.assign(Object.create(null), {
     },
   },
   umbrella: {
-    name: "Beach umbrella", icon: "⛱️", w: 2, d: 2, color: "#ff8a7a", solid: false, cat: "beach",
+    name: "Beach umbrella", icon: "⛱️", w: 2, d: 2, color: "#ff8a7a", box: [0.24, 0.24, -0.2], cat: "beach", // only the pole is solid; walk under the shade
     build(c) {
       const g = G();
-      put(g, cyl(0.03, 0.03, 2.1, "#ffffff"), 0.2, 1.05, -0.2, 0, 0, -0.08);
-      const top = put(g, G(), 0.28, 2.1, -0.2, 0, 0, -0.08);
+      put(g, cyl(0.03, 0.03, 2.1, "#ffffff"), 0, 1.05, -0.2, 0, 0, -0.08);
+      const top = put(g, G(), 0.08, 2.1, -0.2, 0, 0, -0.08);
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
         const seg = mesh(new THREE.ConeGeometry(1.05, 0.45, 2, 1, true, a, Math.PI / 4), toon(i % 2 ? "#ffffff" : c, THREE.DoubleSide));
@@ -616,13 +713,13 @@ export const CATALOG = Object.assign(Object.create(null), {
   },
   // ---------- people & labels ----------
   npc: {
-    name: "Office buddy", icon: "🧑‍💼", w: 1, d: 1, color: "#7b8cff", solid: false, action: "talk", text: true, cat: "decor",
+    name: "Office buddy", icon: "🧑‍💼", w: 1, d: 1, color: "#7b8cff", box: [0.45, 0.45], action: "talk", text: true, cat: "decor",
     build(c, it) {
       const g = G();
       const n = [...String(it.id || "x")].reduce((a, ch) => a + ch.charCodeAt(0), 0);
       const who = buildCharacter({
         skin: LOOK.skin[n % LOOK.skin.length],
-        hair: ["bun", "spiky", "long", "short", "hijab", "cat"][n % 6],
+        hair: ["bun", "spiky", "long", "short", "ponytail", "cat"][n % 6],
         hairColor: LOOK.hairColor[(n >> 1) % LOOK.hairColor.length],
         shirt: c,
         pants: "#4a5a8a",
@@ -657,6 +754,166 @@ export const CATALOG = Object.assign(Object.create(null), {
     },
   },
 });
+
+// ---------- Blender models ----------
+// Each entry builds an item from its Blender model (tools/blender/assets) plus the game-drawn overlays
+// (canvas screens, sign text, polaroids) and wires its moving parts. buildItem falls back to the
+// procedural CATALOG builder when a model isn't loaded.
+const tone = (c, d = -0.15, l = 0.3) => ({ Main: c, MainDark: shade(c, d), MainLight: shade(c, l) });
+const special = { Glass: () => glassMat() };
+const M = (name, c, extra) => model(name, { colors: c && tone(c), special, ...extra });
+// a model inside a pivot group, so per-instance variety (spin, scale) doesn't fight the item's rotation
+function varied(name, it, spin = true, sMin = 0.9, sMax = 1.15) {
+  const g = G(), m = M(name);
+  if (!m) return null;
+  const k = rnd((it.x || 0) * 7.3 + (it.z || 0) * 3.1);
+  if (spin) m.rotation.y = k * Math.PI * 2;
+  m.scale.setScalar(sMin + rnd(k * 91) * (sMax - sMin));
+  g.add(m);
+  return g;
+}
+const FROM_MODEL = {
+  wall: (c) => M("wall", c, { colors: { Main: c, MainDark: shade(c, -0.06) } }),
+  window: (c) => M("window", c, { colors: { Main: c, MainDark: shade(c, -0.06) } }),
+  post: (c) => M("post", c, { colors: { Main: c, MainDark: shade(c, -0.06) } }),
+  double_door(c) {
+    const g = M("double_door", c);
+    if (!g) return null;
+    const leaves = [g.getObjectByName("leaf_l"), g.getObjectByName("leaf_r")];
+    if (!leaves[0] || !leaves[1]) return g;
+    const v = new THREE.Vector3(), z = 0.4;
+    let open = 0, last = 0, swing = 0;
+    g.userData.tick = (t, people = []) => {
+      const dt = last ? Math.min(t - last, 0.05) : 0;
+      last = t;
+      let side = 0, best = 1.7;
+      for (const p of people) {
+        g.worldToLocal(v.copy(p).setY(1));
+        const dist = Math.hypot(v.x, v.z - z);
+        if (dist < best && Math.abs(v.x) < 1.4) (best = dist), (side = v.z - z >= 0 ? 1 : -1);
+      }
+      if (side && !swing) swing = side;
+      if (!side && Math.abs(open) < 0.05) swing = 0;
+      open += ((side ? -swing * 1.5 : 0) - open) * (1 - Math.exp(-dt * (side ? 9 : 4)));
+      leaves[0].rotation.y = -open;
+      leaves[1].rotation.y = open;
+    };
+    return g;
+  },
+  sign(c, it) {
+    const g = M("sign", c);
+    if (g) put(g, plane(1.8, 0.5, signMat(it.text || PROFILE.officeName, shade(c, 0.6), INK, 512, 128, false)), 0, 1.5, 0.045);
+    return g;
+  },
+  desk(c) {
+    const g = M("desk", c);
+    if (g) put(g, plane(0.64, 0.38, screenMat()), 0, 1.1, -0.172);
+    return g;
+  },
+  chair: (c) => M("chair", c),
+  whiteboard(c) {
+    const g = M("whiteboard", c);
+    if (g) put(g, plane(1.7, 1.02, boardMat()), 0, 1.25, -0.215);
+    return g;
+  },
+  bookshelf: (c) => M("bookshelf", c),
+  lamp: (c) => M("lamp", c),
+  sofa: (c) => M("sofa", c),
+  beanbag: (c) => M("beanbag", c),
+  coffee_table: (c) => M("coffee_table", c),
+  rug: (c) => M("rug", c, { colors: { Main: c, MainLight: shade(c, 0.35) } }),
+  plant: (c) => M("plant", c),
+  tree: (c, it) => varied("tree", it),
+  pine: (c, it) => varied("pine", it, true, 0.85, 1.25),
+  palm: (c, it) => varied("palm", it),
+  bush: (c, it) => varied(["bush_a", "bush_b", "bush_c"][Math.floor(rnd((it.x || 0) + (it.z || 0) * 5) * 3)], it),
+  boulder: (c, it) => varied("boulder", it, true, 0.85, 1.2),
+  umbrella: (c) => M("umbrella", c),
+  surfboard(c, it) {
+    const g = M("surfboard", c);
+    if (g) g.children.forEach((m) => (m.rotation.z += (rnd(it.x + it.z * 3) - 0.5) * 0.3));
+    return g;
+  },
+  dock(c) {
+    const g = M("dock", c, { colors: { Main: c, MainLight: shade(c, 0.12), MainDark: shade(c, -0.25) } });
+    if (!g) return null;
+    const sign = signMat("🎣 FISHING", "#ffd166", INK, 384, 110);
+    put(g, plane(1.3, 0.36, sign), 0, 1.72, -2.755);
+    put(g, plane(1.3, 0.36, sign), 0, 1.72, -2.845, 0, Math.PI);
+    return g;
+  },
+  boat(c) {
+    const g = G(), b = boatMesh(c);
+    put(g, b, 0, -0.24, 0);
+    g.userData.tick = (t) => {
+      b.position.y = -0.24 + Math.sin(t * 1.5) * 0.04;
+      b.rotation.z = Math.sin(t * 1.1) * 0.05;
+      b.rotation.x = Math.sin(t * 0.8) * 0.03;
+    };
+    return g;
+  },
+  coffee: (c) => M("coffee", c),
+  arcade(c) {
+    const g = M("arcade", c, { colors: { Main: c, MainDark: shade(c, -0.2) } });
+    if (!g) return null;
+    put(g, plane(0.55, 0.45, arcadeMat()), 0, 1.22, 0.315, -0.15);
+    put(g, plane(0.65, 0.18, signMat("PORTO!", "#ffd166", INK, 256, 72)), 0, 1.5, 0.315);
+    return g;
+  },
+  cat(c) {
+    const g = M("cat", c);
+    const tail = g?.getObjectByName("tail");
+    if (!g || !tail) return g;
+    const body = g.getObjectByName("cat") || g.children[0];
+    g.userData.tick = (t) => {
+      tail.rotation.y = Math.sin(t * 2) * 0.4;
+      body.scale.y = 1 + Math.sin(t * 1.5) * 0.03;
+    };
+    return g;
+  },
+  tiki_torch(c) {
+    const g = M("tiki_torch", c, { colors: { Main: c, MainDark: shade(c, -0.35) } });
+    const flame = g?.getObjectByName("flame");
+    if (!g || !flame) return g;
+    g.userData.tick = (t) => {
+      const f = 1 + Math.sin(t * 17 + c.length) * 0.08 + Math.sin(t * 7.3) * 0.06;
+      flame.scale.set(1 / f, f, 1 / f);
+      flame.rotation.z = Math.sin(t * 5.1) * 0.08;
+    };
+    return g;
+  },
+  mailbox(c) {
+    const g = M("mailbox", c, { colors: { Main: c, MainDark: shade(c, -0.2) } });
+    if (!g) return null;
+    put(g, plane(0.3, 0.1, signMat("CONTACT", "#fff7e6", INK, 256, 80)), 0, 1.12, 0.3);
+    const flag = g.getObjectByName("flag");
+    if (flag) g.userData.tick = (t) => (flag.rotation.x = Math.sin(t * 3) * 0.15);
+    return g;
+  },
+  projects_board(c) {
+    const g = M("projects_board", c);
+    if (!g) return null;
+    const z = -0.3, cols = ["#b8c1ff", "#ffd6a5", "#caffbf", "#ffadad", "#9fd8ff", "#fdffb6"];
+    cols.forEach((col, i) => {
+      const x = -0.55 + (i % 3) * 0.55, y = 1.5 - Math.floor(i / 3) * 0.52, r = (rnd(i) - 0.5) * 0.3;
+      const p = put(g, box(0.36, 0.42, 0.02, "#ffffff", 0.01), x, y, z + 0.05, 0, 0, r);
+      put(p, plane(0.3, 0.28, flat(col)), 0, 0.04, 0.012);
+      put(p, ball(0.025, flat("#ff5a5a"), 8), 0, 0.18, 0.02);
+    });
+    put(g, plane(1.4, 0.34, signMat("✨ PROJECTS ✨", "#ff9ecf")), 0, 2.1, z + 0.02);
+    return g;
+  },
+  trophy_shelf(c) {
+    const g = M("trophy_shelf", c, { colors: { Main: c, MainLight: shade(c, 0.4), MainDark: shade(c, -0.2) } });
+    if (g) put(g, plane(1.5, 0.32, signMat("🏆 EXPERIENCE", "#ffd166")), 0, 1.85, -0.38);
+    return g;
+  },
+  about_desk(c) {
+    const g = M("about_desk", c, { colors: { Main: c, MainLight: shade(c, 0.5) } });
+    if (g) put(g, plane(1.5, 0.38, signMat("ABOUT ME 👋", shade(c, 0.6))), 0, 0.6, 0.355);
+    return g;
+  },
+};
 
 export const ACTION_LABEL = {
   projects: "View projects", experience: "View experience", about: "About me", contact: "Contact",
@@ -693,6 +950,7 @@ export function geom(it) {
 }
 
 // One mesh per material instead of dozens of tiny ones: far fewer draw calls (x2 with outlines).
+const KEEP = new Set(["position", "normal", "uv", "color"]); // color: painterly vertex-colored foliage
 function mergeStatic(g) {
   g.updateMatrixWorld(true);
   const byMat = new Map();
@@ -701,7 +959,8 @@ function mergeStatic(g) {
   for (const [mat, meshes] of byMat) {
     const geos = meshes.map((m) => {
       const geo = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrixWorld);
-      for (const k of Object.keys(geo.attributes)) if (k !== "position" && k !== "normal" && k !== "uv") geo.deleteAttribute(k);
+      for (const k of Object.keys(geo.attributes)) if (!KEEP.has(k)) geo.deleteAttribute(k);
+      if (!geo.attributes.uv && meshes.some((x) => x.geometry.attributes.uv)) geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
       m.geometry.dispose();
       return geo;
     });
@@ -716,7 +975,8 @@ function mergeStatic(g) {
 
 export function buildItem(it, ghost = false) {
   const def = CATALOG[it.type];
-  let g = def.build(it.color || def.color, it);
+  const c = it.color || def.color;
+  let g = FROM_MODEL[it.type]?.(c, it) || def.build(c, it);
   if (!g.userData.tick) g = mergeStatic(g); // animated items keep their moving parts
   const { cx, cz } = geom(it);
   g.position.set(cx, 0, cz);
@@ -828,19 +1088,28 @@ export function defaultLayout() {
   add("npc", 12, 9, 0, { text: `Welcome! I'm the receptionist (and part-time plant whisperer 🌱). ${PROFILE.name}'s story is on this desk 👉`, color: "#6ec6b8" });
   add("npc", 4, 2, 0, { text: "Psst… the projects board is right behind me 📌", color: "#ff8a7a" });
 
-  // beach
-  for (const [x, z] of [[-3, 8], [-2, 14], [-1, 4], [26, 8], [27, 13], [25, 3], [4, 21], [19, 22], [9, 24], [13, 25], [-1, 19], [24, 20], [8, -2], [16, -2]])
+  // beach + garden (island: rx = W/2 + 16, rz = D/2 + 16, so the shore runs ~16 m out from the walls)
+  for (const [x, z] of [[-3, 8], [-2, 14], [-1, 4], [26, 8], [27, 13], [25, 3], [4, 24], [21, 25], [9, 29], [26, 30], [-1, 19], [24, 20],
+    [8, -2], [16, -2], [-10, 6], [-9, 16], [-7, 26], [34, 8], [33, 18], [31, 27], [4, -9], [20, -9], [-6, -4], [30, -4], [1, 31]])
     add("palm", x, z);
-  add("umbrella", 4, 22);
-  add("umbrella", 21, 21, 0, { color: "#7b8cff" });
-  add("umbrella", -2, 10, 1, { color: "#ffd166" });
+  add("umbrella", 4, 30);
+  add("umbrella", 21, 31, 0, { color: "#7b8cff" });
+  add("umbrella", -10, 10, 1, { color: "#ffd166" });
   add("surfboard", 14, 19);
   add("surfboard", 15, 19, 0, { color: "#ff9ecf" });
-  add("surfboard", 25, 6, 3, { color: "#ffd166" });
-  add("beanbag", 7, 21, 0, { color: "#ff8a7a" });
-  add("cat", 19, 24);
-  add("dock", 16, 25);
-  add("boat", 18, 29);
+  add("surfboard", 33, 12, 3, { color: "#ffd166" });
+  add("beanbag", 7, 31, 0, { color: "#ff8a7a" });
+  add("cat", 11, 31);
+  add("dock", 16, 34); // reaches out past the foam line so the far end and the boat float
+  add("boat", 18, 38);
+  // garden behind and beside the office: fluffy trees, mossy rocks; torches light the way to the dock
+  for (const [x, z, color] of [[-4, 1], [28, 2, "#7fcf6a"], [3, -3], [20, -3, "#5fb874"], [-4, 13, "#7fcf6a"], [28, 16], [12, -4, "#8fd36e"],
+    [-11, 0], [33, 1, "#7fcf6a"], [9, -10, "#5fb874"], [27, -9], [-12, 12, "#8fd36e"], [37, 14], [-9, 21, "#5fb874"]])
+    add("tree", x, z, 0, color ? { color } : {});
+  for (const [x, z] of [[-5, 6], [29, 10], [6, -4], [30, 22], [-3, 23], [-14, 7], [38, 21], [15, -11]]) add("boulder", x, z, (x + z) & 3);
+  // a stand of firs behind the office, like the conifer woods in the reference
+  for (const [x, z] of [[0, -6], [6, -7], [17, -6], [23, -6], [-8, -2], [32, -1], [-13, 4], [35, 6], [13, -8]]) add("pine", x, z);
+  for (const [x, z] of [[10, 20], [14, 21], [12, 26], [17, 27], [14, 31], [19, 32], [3, 27], [24, 27]]) add("tiki_torch", x, z);
 
   // floor only inside the walls: the outer ring of tiles is beach (the front door keeps a doorstep)
   const floor = {};

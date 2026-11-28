@@ -1,3 +1,4 @@
+import { cpSync, readdirSync, statSync, writeFileSync } from "node:fs";
 // Static build for hosts like Vercel: bundles index.html + JS/CSS into dist/.
 // Vercel can't run the WebSocket server, so point the client at wherever server.ts runs:
 //   OFFICE_WS_URL=wss://your-office.up.railway.app bun run build
@@ -16,4 +17,10 @@ if (!out.success) {
   for (const log of out.logs) console.error(log);
   process.exit(1);
 }
-console.log(`Built ${out.outputs.length} files into dist/`);
+// the Blender-made models are fetched at runtime from /models/, so ship them as-is
+cpSync("public/models", "dist/models", { recursive: true });
+// same manifest the dev server serves: model name → mtime, used as a cache-busting ?v=
+const manifest: Record<string, number> = {};
+for (const f of readdirSync("public/models")) if (f.endsWith(".glb")) manifest[f.slice(0, -4)] = Math.round(statSync(`public/models/${f}`).mtimeMs);
+writeFileSync("dist/models/manifest.json", JSON.stringify(manifest));
+console.log(`Built ${out.outputs.length} files into dist/ (+ models)`);
