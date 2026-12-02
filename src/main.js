@@ -1615,7 +1615,7 @@ function cycleTime() {
   const next = PRESETS[(i + 1) % PRESETS.length];
   sky.setMode(next.id);
   store.set("time", next.id);
-  ui.toast(next.id === "auto" ? "🔄 Time flows: one day every 8 minutes" : `${next.icon} ${next.label}`);
+  ui.toast(next.id === "auto" ? "Time flows: one day every 8 minutes" : next.label);
 }
 let chipKey = "";
 function updateTimeChip() {

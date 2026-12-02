@@ -2,8 +2,10 @@
 import { LOOK, LOOK_LABELS, randomLook } from "./character.js";
 import { CONTACT, EXPERIENCE, PROFILE, PROJECTS } from "./data.js";
 import { CATALOG } from "./furniture.js";
+import { hydrate, ico } from "./icons.js";
 
 export const $ = (s) => document.querySelector(s);
+hydrate();
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export const PALETTE = ["#fdf6ec", "#f4f1ea", "#ffd6a5", "#ffd166", "#ffadad", "#ff9ecf", "#ff8a7a", "#caffbf", "#7fd18b", "#6ec6b8", "#9fd8ff", "#b8c1ff", "#7b8cff", "#b38cff", "#c98b5e", "#8a8f9e", "#3a3350"];
 
@@ -25,9 +27,9 @@ export function setPrompt(text) {
 }
 
 export const setOnline = (n) => ($("#online").textContent = n ? `${n} online` : "reconnecting…");
-export const setSession = (s) => ($("#session").textContent = `🚪 ${s}`);
+export const setSession = (s) => ($("#session").innerHTML = `${ico("door")} ${esc(s)}`);
 export function setSolo() {
-  $("#online").textContent = "🏝️ solo";
+  $("#online").innerHTML = `${ico("island")} solo`;
   $("#session").hidden = $("#btn-invite").hidden = true;
 }
 export const setView = (v) => ($("#btn-view .lbl").textContent = v === "iso" ? " Iso" : " 3rd person");
@@ -93,7 +95,7 @@ const link = (url, text) => (url ? `<a href="${esc(url)}" target="_blank" rel="n
 const TABS = {
   about: () => `
     <div class="about">
-      <div class="avatar">${esc(PROFILE.avatar)}</div>
+      <div class="avatar">${ico(PROFILE.avatar)}</div>
       <div><h2>Hi, I'm ${esc(PROFILE.name)}!</h2><p class="role">${esc(PROFILE.role)}</p>
       <p class="tagline">${esc(PROFILE.tagline)}</p></div>
     </div>
@@ -103,7 +105,7 @@ const TABS = {
     `<div class="cards">${PROJECTS.map(
       (p, i) => `
       <article class="card" style="--c:${esc(p.color)};--tilt:${(i % 2 ? 1 : -1) * 0.8}deg">
-        <div class="thumb">${esc(p.emoji)}</div>
+        <div class="thumb">${ico(p.emoji)}</div>
         <h3>${esc(p.title)} <small>${esc(p.year)}</small></h3>
         <p>${esc(p.desc)}</p>
         <div class="tags">${p.tags.map((t) => `<span>${esc(t)}</span>`).join("")}</div>
@@ -113,13 +115,13 @@ const TABS = {
   experience: () =>
     `<ol class="timeline">${EXPERIENCE.map(
       (x) => `
-      <li><div class="dot">${esc(x.emoji)}</div><div>
+      <li><div class="dot">${ico(x.emoji)}</div><div>
         <h3>${esc(x.role)} <small>@ ${esc(x.company)}</small></h3><p class="role">${esc(x.period)}</p>
         <ul>${x.points.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></div></li>`,
     ).join("")}</ol>`,
   contact: () =>
     `<p>Say hi! I promise to reply faster than the office cat.</p>
-     <div class="contacts">${CONTACT.map((c) => link(c.url, `${esc(c.emoji)} ${esc(c.label)}`)).join("")}</div>`,
+     <div class="contacts">${CONTACT.map((c) => link(c.url, `${ico(c.emoji)} ${esc(c.label)}`)).join("")}</div>`,
 };
 
 export function openPortfolio(tab = "about") {
@@ -160,7 +162,8 @@ export function chatLine(name, text) {
 }
 
 // ---------- build panel ----------
-const CATS = { build: "🧱 Build", office: "🖥️ Office", lounge: "🛋️ Lounge", decor: "🪴 Decor", beach: "🏖️ Beach", portfolio: "📁 Portfolio" };
+const CATS = { build: "brick", office: "🖥️", lounge: "🛋️", decor: "🪴", beach: "🏖️", portfolio: "📁" };
+const CAT_NAMES = { build: "Build", office: "Office", lounge: "Lounge", decor: "Decor", beach: "Beach", portfolio: "Portfolio" };
 
 export function initBuild(act) {
   const panel = $("#build");
@@ -172,15 +175,15 @@ export function initBuild(act) {
     for (const [type, def] of Object.entries(CATALOG)) {
       if (def.cat !== cat) continue;
       const b = document.createElement("button");
-      b.innerHTML = `<span>${def.icon}</span>${esc(def.name)}`;
+      b.innerHTML = `${ico(def.icon)}${esc(def.name)}`;
       b.onclick = () => act("place", type);
       grid.append(b);
     }
   };
-  for (const [cat, label] of Object.entries(CATS)) {
+  for (const [cat, icon] of Object.entries(CATS)) {
     const b = document.createElement("button");
     b.dataset.cat = cat;
-    b.textContent = label;
+    b.innerHTML = `${ico(icon)} ${CAT_NAMES[cat]}`;
     b.onclick = () => showCat(cat);
     tabs.append(b);
   }
@@ -219,7 +222,7 @@ function swatches(el, pick, eraser, initial) {
   for (const [text, value, title] of [["↺", null, "Back to default color"], ["🌱", "none", "Remove tile (grass)"]]) {
     const b = document.createElement("button");
     b.className = "swatch eraser";
-    b.textContent = text;
+    b.innerHTML = ico(text);
     b.title = title;
     b.setAttribute("aria-label", title);
     add(b, value);
@@ -247,7 +250,7 @@ export function showPlacing(on) {
 }
 const TOOL_HINT = {
   select: "Click an item to pick it. R rotates, Del deletes.",
-  paint: "Drag over the floor to paint. 🌱 removes tiles so you can shape the floor.",
+  paint: "Drag over the floor to paint. The sprout removes tiles so you can shape the floor.",
   wall: "Drag along the grid lines to draw a wall.",
   room: "Drag a rectangle to build a room (walls + floor in the picked color).",
   erase: "Drag along a wall to knock it down (great for doorways).",
@@ -271,7 +274,7 @@ export function showSelection(it) {
   box.hidden = !it;
   if (!it) return;
   const def = CATALOG[it.type];
-  $("#sel-name").textContent = `${def.icon} ${def.name}`;
+  $("#sel-name").innerHTML = `${ico(def.icon)} ${esc(def.name)}`;
   $("#sel-text").hidden = !def.text;
   $("#sel-text").value = it.text || "";
   $("[data-a=swap]").hidden = it.type !== "wall" && it.type !== "window";
@@ -283,10 +286,10 @@ document.title = `${PROFILE.officeName} · Portfolio`;
 // ---------- time of day + quality ----------
 export function setTime({ icon, name, next, clock, auto }) {
   const b = $("#time");
-  b.querySelector(".ico").textContent = icon;
+  b.querySelector(".ico").innerHTML = ico(icon);
   b.querySelector(".now").textContent = name;
   b.querySelector(".next").textContent = next;
-  b.querySelector(".clock").textContent = auto ? `🔄 ${clock}` : `📌 ${clock}`;
+  b.querySelector(".clock").innerHTML = `${ico(auto ? "refresh" : "pin")} ${clock}`;
   b.title = auto ? "Time flows on its own. Click to pick a time of day (T)" : "Time is pinned. Click for the next one (T)";
 }
 export const setQuality = (q) => {

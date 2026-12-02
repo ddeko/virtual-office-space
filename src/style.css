@@ -338,3 +338,28 @@ article.card a, .contacts a { font-weight: 600; color: var(--ink); }
   .hud-left strong { font-size: 14px; }
   .chips .chip { font-size: 11px; padding: 1px 7px; }
 }
+
+/* hand-drawn icons (src/icons.js) sit inline with text and scale with the font size */
+.ic { display: inline-grid; width: 1.3em; height: 1.3em; vertical-align: -0.3em; flex: none; }
+.ic svg { width: 100%; height: 100%; overflow: visible; }
+.btn.round .ic { width: 1.35em; height: 1.35em; vertical-align: middle; }
+h2:has(> .ic), summary:has(> .ic) { display: flex; align-items: center; gap: 6px; }
+#catalog button .ic { width: 34px; height: 34px; }
+.timechip .ico .ic { width: 16px; height: 16px; vertical-align: 0; }
+.avatar .ic { width: 78%; height: 78%; }
+
+/* build panel: room for swatch outlines, breathing space around the hint, and a one-row footer on phones */
+.swatches { padding: 5px; }
+#paint-colors { margin: 6px 0 10px; }
+#tool-hint { margin: 8px 0 4px; }
+#tool-hint:empty { display: none; }
+@media (max-width: 640px) {
+  .panel.left { max-height: 50vh; padding: 14px 14px 0; }
+  #build footer {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 10px 0 0;
+    padding: 10px 0 max(12px, env(safe-area-inset-bottom, 0px)); bottom: 0;
+  }
+  #build footer .btn { padding: 6px 4px; font-size: 13px; min-width: 0; justify-content: center; white-space: nowrap; }
+  #build footer .btn .ic { display: none; } /* the word is enough when five buttons share a row */
+  #build footer .btn.yellow { flex: none; }
+}
