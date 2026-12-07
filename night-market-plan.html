@@ -1,0 +1,112 @@
+<title>Night Market Plan</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: single reading column, lantern-amber accent on deep indigo ground */
+:root{
+  --bg:#17141f; --surface:#211d2c; --line:#352f44; --fg:#efe9f4; --muted:#a79fb8;
+  --accent:#f2a24b; --good:#7fd1a0; --warn:#f2a24b;
+  --display:'Space Grotesk',system-ui,sans-serif; --body:'Inter',system-ui,sans-serif;
+  color-scheme:dark;
+}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){
+  --bg:#faf6f0; --surface:#f1eadf; --line:#ddd2c1; --fg:#241f2e; --muted:#6a6277;
+  --accent:#b9610e; --good:#2f7a4f; --warn:#b9610e; color-scheme:light}}
+:root[data-theme="light"]{
+  --bg:#faf6f0; --surface:#f1eadf; --line:#ddd2c1; --fg:#241f2e; --muted:#6a6277;
+  --accent:#b9610e; --good:#2f7a4f; --warn:#b9610e; color-scheme:light}
+body{background:var(--bg);color:var(--fg);font:16px/1.6 var(--body);
+  padding-block:32px 64px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:40px}
+h1,h2{font-family:var(--display);text-wrap:balance;line-height:1.15;margin:0}
+h1{font-size:clamp(2rem,6vw,2.8rem)}
+h2{font-size:1.4rem;margin-bottom:12px}
+p{margin:0 0 8px;max-width:65ch}
+.lede{color:var(--muted);font-size:1.05rem}
+.tag{font:600 .75rem var(--body);letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:520px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+tr.pick td{background:var(--surface)}
+.pill{display:inline-block;font-size:.75rem;font-weight:600;padding:2px 10px;border-radius:99px;border:1px solid var(--accent);color:var(--accent)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
+.box{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}
+.box h3{font:600 1rem var(--display);margin:0 0 8px}
+ul{margin:0;padding-left:1.1rem} li{margin-bottom:4px}
+.check{list-style:none;padding:0}
+.check li{display:flex;gap:10px;align-items:flex-start}
+.check input{margin-top:6px;accent-color:var(--accent)}
+ol.phases{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:12px}
+ol.phases li{border-left:3px solid var(--accent);padding-left:14px}
+ol.phases b{font-family:var(--display)}
+.note{color:var(--muted);font-size:.9rem}
+</style>
+
+<main>
+<header>
+  <div class="tag">Virtual Office Space</div>
+  <h1>Night Market Plan</h1>
+  <p class="lede">Recreate the mood of the Japanese night-market video (video 2) in the Three.js repo, with props built in Blender. Expect about 85% of the vibe, not a pixel-exact copy: lighting comes from code, props from Blender, and the hand-painted finish is the gap.</p>
+</header>
+
+<section>
+  <h2>Why the night market</h2>
+  <p>Most doable and cheapest in tokens: the look is mostly lighting and simple props, and darkness hides flaws.</p>
+</section>
+
+<section>
+  <h2>Stack</h2>
+  <div class="grid">
+    <div class="box"><h3>Already in repo</h3><ul><li>Bun and Bun server</li><li>Three.js ^0.186</li></ul></div>
+    <div class="box"><h3>Add</h3><ul><li><code>postprocessing</code>: bloom, vignette, SSAO, tilt-shift</li><li><code>.glb</code> assets from Blender</li></ul></div>
+    <div class="box"><h3>Tools</h3><ul><li>Blender 4.x + blender-mcp (needs <code>uv</code>)</li><li>Poly Haven, Kenney, Quaternius (CC0)</li><li>Optional: Rodin or Hunyuan3D</li></ul></div>
+  </div>
+  <p class="note" style="margin-top:12px">A Mac is fine. EEVEE previews are fast, and the final render happens in the browser.</p>
+</section>
+
+<section>
+  <h2>Your prep checklist</h2>
+  <ul class="check">
+    <li><input type="checkbox" id="c1"><label for="c1">Install Blender 4.x from blender.org</label></li>
+    <li><input type="checkbox" id="c2"><label for="c2"><code>brew install uv</code></label></li>
+    <li><input type="checkbox" id="c3"><label for="c3">Download <code>addon.py</code> from <code>ahujasid/blender-mcp</code>; install in Blender, enable, click Connect (N panel, BlenderMCP)</label></li>
+    <li><input type="checkbox" id="c4"><label for="c4">Add the blender-mcp server to Claude Code (<code>uvx blender-mcp</code>) and restart the session</label></li>
+    <li><input type="checkbox" id="c5"><label for="c5">Toggle Poly Haven on in the addon</label></li>
+    <li><input type="checkbox" id="c6"><label for="c6">Optional: AI mesh API key, pasted into the addon only, never into chat</label></li>
+    <li><input type="checkbox" id="c7"><label for="c7">5-10 sharp reference screenshots of video 2 (the WhatsApp copy is blurry)</label></li>
+  </ul>
+</section>
+
+<section>
+  <h2>Decisions for you</h2>
+  <ul>
+    <li><b>Scope:</b> one street and canal slice (recommended) or full scene</li>
+    <li><b>Characters:</b> skip in slice 1 (recommended)</li>
+    <li><b>Camera:</b> fixed isometric-style angle (recommended)</li>
+    <li><b>Where:</b> restyle <code>virtual-office-space</code> or start a new folder</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Phases</h2>
+  <ol class="phases">
+    <li><b>Connect and verify.</b> Blender MCP responds; build one lantern, render, export <code>.glb</code>, load it in Three.js.</li>
+    <li><b>Lighting slice.</b> Dark scene, warm point lights, bloom, fog, reflective canal, fixed camera.</li>
+    <li><b>Props.</b> Lanterns, torii gate, stalls, lamp posts, rope fences, boats, crates. Built procedurally, instanced in Three.js.</li>
+    <li><b>Ground and water.</b> Poly Haven cobblestone, wet-look roughness, canal shader.</li>
+    <li><b>Polish.</b> Vignette, SSAO, floating lantern particles, UI overlay.</li>
+    <li><b>Optional.</b> Simple fox-mask NPC with an idle animation.</li>
+  </ol>
+</section>
+
+<section>
+  <h2>Cost control and done criteria</h2>
+  <div class="grid">
+    <div class="box"><h3>Keep tokens low</h3><ul><li>Small slice: one street, canal, about 5 props</li><li>Cap compare loops at about 3 per asset</li><li>Prefer free CC0 assets</li><li>No characters in slice 1</li></ul></div>
+    <div class="box"><h3>Slice 1 is done when</h3><ul><li>Scene loads at a fixed camera angle</li><li>Lantern glow, bloom, fog, dark water</li><li>At least 5 distinct <code>.glb</code> props</li><li>Side-by-side with a video 2 frame matches in mood</li></ul></div>
+  </div>
+</section>
+</main>

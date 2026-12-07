@@ -3,3 +3,4 @@ dist
 .vercel
 layout.json
 layout.json.*.tmp
+.env*
