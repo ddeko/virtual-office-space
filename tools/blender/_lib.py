@@ -113,7 +113,7 @@ def box(w, h, d, x=0, y=0, z=0, material=None, bevel=0.02, rot=(0, 0, 0), name=N
     bpy.ops.mesh.primitive_cube_add(size=1, location=j(x, y, z))
     ob = _active()
     ob.scale = jsize(w, h, d)
-    bpy.ops.object.transform_apply(scale=True)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)  # bake scale only: rotate about its own centre
     _bevel(ob, min(bevel, w / 2.2, h / 2.2, d / 2.2))
     ob.rotation_euler = brot(rot)
     _finish(ob, material, smooth=bevel > 0, name=name)
@@ -142,7 +142,7 @@ def ball(r, x=0, y=0, z=0, material=None, scale=(1, 1, 1), segs=20, rot=(0, 0, 0
     bpy.ops.mesh.primitive_uv_sphere_add(segments=segs, ring_count=max(6, segs // 2), radius=r, location=j(x, y, z))
     ob = _active()
     ob.scale = jsize(*scale)
-    bpy.ops.object.transform_apply(scale=True)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     ob.rotation_euler = brot(rot)
     return _finish(ob, material, True, name)
 
@@ -185,7 +185,7 @@ def plane(w, h, x=0, y=0, z=0, material=None, facing=0.0, tilt=0.0, name=None):
     bpy.ops.mesh.primitive_plane_add(size=1, location=j(x, y, z))
     ob = _active()
     ob.scale = (w, h, 1)
-    bpy.ops.object.transform_apply(scale=True)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     ob.rotation_euler = (math.pi / 2 - tilt, 0, facing)
     return _finish(ob, material, False, name)
 
