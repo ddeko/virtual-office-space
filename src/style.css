@@ -196,7 +196,7 @@ body.building .emotes, body.building .chatbox, body.building .hint { display: no
 
 /* ---------- portfolio dialog ---------- */
 dialog#portfolio {
-  width: min(760px, calc(100vw - 32px)); height: fit-content; max-height: calc(100dvh - 48px); padding: 22px; overflow: hidden;
+  width: min(1080px, calc(100vw - 32px)); height: fit-content; max-height: calc(100dvh - 48px); padding: 22px; overflow: hidden;
   color: var(--ink);
 }
 dialog::backdrop { background: #2b234066; backdrop-filter: blur(2px); }
@@ -234,7 +234,7 @@ dialog small { color: var(--muted); font-weight: 500; }
 /* project cards: original tilted cards in one row that scrolls sideways */
 .cards {
   display: flex; gap: 16px; overflow-x: auto; overscroll-behavior-x: contain;
-  scroll-snap-type: x mandatory; scroll-padding: 0 8px;
+  scroll-snap-type: x proximity; scroll-padding: 0 8px;
   padding: 10px 8px 16px; margin: 0 -8px;
 }
 article.card {

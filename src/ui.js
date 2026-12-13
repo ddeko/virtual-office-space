@@ -131,6 +131,20 @@ export function openPortfolio(tab = "about") {
     $("#portfolio-body").innerHTML = TABS[t]();
   };
   dlg.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => show(b.dataset.tab)));
+  // the card row scrolls sideways with a normal mouse wheel (no shift key needed)
+  const body = $("#portfolio-body");
+  if (!body.dataset.wheel) {
+    body.dataset.wheel = "1";
+    body.addEventListener("wheel", (e) => {
+      const row = e.target.closest(".cards");
+      if (!row || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      const max = row.scrollWidth - row.clientWidth;
+      const atEnd = e.deltaY > 0 ? row.scrollLeft >= max - 1 : row.scrollLeft <= 0;
+      if (max <= 0 || atEnd) return; // let the panel scroll once the row hits an end
+      e.preventDefault();
+      row.scrollLeft += e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY;
+    }, { passive: false });
+  }
   show(tab);
   if (!dlg.open) dlg.showModal();
 }
