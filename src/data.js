@@ -47,6 +47,15 @@ export const PROJECTS = [
     link: "https://foryou-pdfstudio.vercel.app/",
   },
   {
+    title: "StoreSpace",
+    year: "2026",
+    emoji: "📦",
+    color: "#9fd8ff",
+    tags: ["React", "Three.js", "Isometric"],
+    desc: "Warehouse and storage manager. Model rooms to real dimensions, place shelves and fridges, and track every item that goes in or out.",
+    link: "https://store-spacemanager.vercel.app/",
+  },
+  {
     title: "Body Scale PWA",
     year: "2026",
     emoji: "⚖️",
@@ -63,15 +72,6 @@ export const PROJECTS = [
     tags: ["CRM", "Gamification", "Property"],
     desc: "CRM with sales gamification for property agents.",
     link: "https://propti-one.vercel.app/",
-  },
-  {
-    title: "StoreSpace",
-    year: "2026",
-    emoji: "📦",
-    color: "#9fd8ff",
-    tags: ["React", "Three.js", "Isometric"],
-    desc: "Warehouse and storage manager. Model rooms to real dimensions, place shelves and fridges, and track every item that goes in or out.",
-    link: "https://store-spacemanager.vercel.app/",
   },
 ];
 

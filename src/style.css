@@ -227,17 +227,27 @@ dialog small { color: var(--muted); font-weight: 500; }
 .tagline { font-family: "Patrick Hand", sans-serif; font-size: 18px; margin: 4px 0 0; }
 .tags { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
 .tags span { font-size: 12px; font-weight: 600; background: #fff; border: 2px solid var(--ink); border-radius: 999px; padding: 1px 9px; }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+/* project cards: one row each, icon tile on the left, text on the right (no ragged grid gaps) */
+.cards { display: grid; grid-template-columns: 1fr; gap: 14px; }
 article.card {
   background: #fff; border: 2.5px solid var(--ink); border-radius: 14px; padding: 12px; box-shadow: var(--shadow);
-  transform: rotate(var(--tilt, 0deg));
+  transform: rotate(calc(var(--tilt, 0deg) * 0.35));
+  display: grid; grid-template-columns: 104px minmax(0, 1fr); column-gap: 16px; align-items: start;
 }
 article.card:hover { transform: rotate(0) translateY(-3px); }
+article.card > :not(.thumb) { grid-column: 2; }
+article.card h3 { margin: 2px 0 0; }
+article.card .tags { margin: 6px 0; }
 .thumb {
   height: 90px; border-radius: 10px; border: 2px solid var(--ink); background: var(--c);
   display: grid; place-items: center; font-size: 42px;
 }
+article.card .thumb { grid-column: 1; grid-row: 1 / span 4; height: 104px; }
 article.card p { font-size: 14px; margin: 4px 0; }
+@media (max-width: 480px) {
+  article.card { grid-template-columns: 64px minmax(0, 1fr); column-gap: 12px; }
+  article.card .thumb { height: 64px; font-size: 30px; }
+}
 article.card a, .contacts a { font-weight: 600; color: var(--ink); }
 .timeline { list-style: none; padding: 0; display: grid; gap: 14px; }
 .timeline > li { display: flex; gap: 12px; }
