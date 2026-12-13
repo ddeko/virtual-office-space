@@ -20,6 +20,15 @@ export const PROJECTS = [
     link: "https://websites-portofolio.vercel.app/",
   },
   {
+    title: "Night Market",
+    year: "2026",
+    emoji: "🏮",
+    color: "#ffb4a2",
+    tags: ["Three.js", "Bun", "Game"],
+    desc: "A lantern-lit night market in a chunky block world, run by furry yokai folk: tanuki, kappa, frogs and foxes. Walk around, meet the stall keepers, rearrange the market in build mode, and run your own stall.",
+    link: "https://night-market-nine-blush.vercel.app/",
+  },
+  {
     title: "Doodle Office",
     year: "2026",
     emoji: "🏝️",
