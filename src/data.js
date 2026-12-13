@@ -11,6 +11,15 @@ export const PROFILE = {
 
 export const PROJECTS = [
   {
+    title: "Websites Portfolio",
+    year: "2026",
+    emoji: "🛍️",
+    color: "#ffc6ff",
+    tags: ["E-commerce", "Payments", "GSAP", "WebGL"],
+    desc: "Eight concept websites, each with its own design idea. Four stores (fashion, garment OEM for B2B, skincare and art) run the whole order: cart, checkout, then QRIS, e-wallets, virtual accounts, PayLater, cards with 3DS, PayPal or wire, then tracking, returns and reorder. Four company sites cover architecture, renewable energy, logistics and a creative agency. Every flow is tested with Playwright on desktop and phone.",
+    link: "https://websites-portofolio.vercel.app/",
+  },
+  {
     title: "Doodle Office",
     year: "2026",
     emoji: "🏝️",
