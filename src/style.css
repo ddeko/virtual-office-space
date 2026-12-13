@@ -196,7 +196,7 @@ body.building .emotes, body.building .chatbox, body.building .hint { display: no
 
 /* ---------- portfolio dialog ---------- */
 dialog#portfolio {
-  width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 22px; overflow: auto;
+  width: min(760px, calc(100vw - 32px)); height: fit-content; max-height: calc(100dvh - 48px); padding: 22px; overflow: hidden;
   color: var(--ink);
 }
 dialog::backdrop { background: #2b234066; backdrop-filter: blur(2px); }
@@ -204,7 +204,11 @@ dialog[open] { animation: dlg 0.28s cubic-bezier(0.3, 1.5, 0.5, 1); }
 @keyframes dlg { from { transform: scale(0.85) rotate(-2deg); opacity: 0; } }
 dialog .close { position: absolute; top: 12px; right: 12px; background: var(--pink); }
 dialog .tabs { margin-top: 0; padding-right: 48px; }
-dialog#portfolio { margin: 7vh auto auto; } /* top-anchored so tabs don't jump when content height changes */
+dialog#portfolio { margin: 24px auto auto; } /* top-anchored so tabs don't jump when content height changes */
+/* tabs stay put; only the body scrolls */
+dialog#portfolio[open] { display: flex; flex-direction: column; }
+dialog#portfolio .tabs { flex: none; }
+#portfolio-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; margin: 0 -22px -22px; padding: 0 22px 22px; }
 .linkbtn {
   background: none; border: 0; padding: 4px 0; margin-top: 10px; cursor: pointer; width: 100%;
   font-family: "Patrick Hand", Fredoka, sans-serif; font-size: 16px; text-decoration: underline; color: var(--muted);
@@ -227,27 +231,25 @@ dialog small { color: var(--muted); font-weight: 500; }
 .tagline { font-family: "Patrick Hand", sans-serif; font-size: 18px; margin: 4px 0 0; }
 .tags { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
 .tags span { font-size: 12px; font-weight: 600; background: #fff; border: 2px solid var(--ink); border-radius: 999px; padding: 1px 9px; }
-/* project cards: one row each, icon tile on the left, text on the right (no ragged grid gaps) */
-.cards { display: grid; grid-template-columns: 1fr; gap: 14px; }
+/* project cards: original tilted cards in one row that scrolls sideways */
+.cards {
+  display: flex; gap: 16px; overflow-x: auto; overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory; scroll-padding: 0 8px;
+  padding: 10px 8px 16px; margin: 0 -8px;
+}
 article.card {
+  flex: 0 0 260px; scroll-snap-align: start; display: flex; flex-direction: column;
   background: #fff; border: 2.5px solid var(--ink); border-radius: 14px; padding: 12px; box-shadow: var(--shadow);
-  transform: rotate(calc(var(--tilt, 0deg) * 0.35));
-  display: grid; grid-template-columns: 104px minmax(0, 1fr); column-gap: 16px; align-items: start;
+  transform: rotate(var(--tilt, 0deg));
 }
 article.card:hover { transform: rotate(0) translateY(-3px); }
-article.card > :not(.thumb) { grid-column: 2; }
-article.card h3 { margin: 2px 0 0; }
-article.card .tags { margin: 6px 0; }
+article.card > a { margin-top: auto; }
 .thumb {
   height: 90px; border-radius: 10px; border: 2px solid var(--ink); background: var(--c);
   display: grid; place-items: center; font-size: 42px;
 }
-article.card .thumb { grid-column: 1; grid-row: 1 / span 4; height: 104px; }
 article.card p { font-size: 14px; margin: 4px 0; }
-@media (max-width: 480px) {
-  article.card { grid-template-columns: 64px minmax(0, 1fr); column-gap: 12px; }
-  article.card .thumb { height: 64px; font-size: 30px; }
-}
+@media (max-width: 480px) { article.card { flex-basis: 78%; } }
 article.card a, .contacts a { font-weight: 600; color: var(--ink); }
 .timeline { list-style: none; padding: 0; display: grid; gap: 14px; }
 .timeline > li { display: flex; gap: 12px; }
@@ -309,7 +311,8 @@ article.card a, .contacts a { font-weight: 600; color: var(--ink); }
   /* build panel becomes a collapsible bottom sheet so the office stays visible */
   .panel.left { top: auto; left: 0; right: 0; bottom: 0; width: 100%; max-height: 46vh; border-radius: 18px 18px 0 0; }
   #catalog { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); }
-  dialog#portfolio { padding: 16px; margin-top: 4vh; }
+  dialog#portfolio { padding: 16px; margin-top: 12px; max-height: calc(100dvh - 24px); }
+  #portfolio-body { margin: 0 -16px -16px; padding: 0 16px 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
