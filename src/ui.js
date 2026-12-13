@@ -144,6 +144,32 @@ export function openPortfolio(tab = "about") {
       e.preventDefault();
       row.scrollLeft += e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY;
     }, { passive: false });
+    // drag the row with the mouse like a touch screen; a drag never counts as a click on a link
+    let drag = null;
+    body.addEventListener("pointerdown", (e) => {
+      const row = e.target.closest(".cards");
+      if (!row || e.pointerType !== "mouse" || e.button !== 0) return;
+      drag = { row, x: e.clientX, left: row.scrollLeft, moved: false, id: e.pointerId };
+    });
+    body.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x;
+      if (!drag.moved && Math.abs(dx) < 5) return;
+      if (!drag.moved) { drag.moved = true; drag.row.classList.add("dragging"); drag.row.setPointerCapture(e.pointerId); }
+      drag.row.scrollLeft = drag.left - dx;
+    });
+    const end = () => {
+      if (!drag) return;
+      if (drag.moved) {
+        drag.row.classList.remove("dragging");
+        body.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); }, { capture: true, once: true });
+        setTimeout(() => body.dispatchEvent(new Event("click")), 0); // clears the guard if no click follows
+      }
+      drag = null;
+    };
+    body.addEventListener("pointerup", end);
+    body.addEventListener("pointercancel", end);
+    body.addEventListener("dragstart", (e) => { if (e.target.closest?.(".cards")) e.preventDefault(); });
   }
   show(tab);
   if (!dlg.open) dlg.showModal();

@@ -243,6 +243,9 @@ article.card {
   transform: rotate(var(--tilt, 0deg));
 }
 article.card:hover { transform: rotate(0) translateY(-3px); }
+@media (pointer: fine) { .cards { cursor: grab; } }
+.cards.dragging { cursor: grabbing; scroll-snap-type: none; user-select: none; }
+.cards.dragging a { pointer-events: none; }
 article.card > a { margin-top: auto; }
 .thumb {
   height: 90px; border-radius: 10px; border: 2px solid var(--ink); background: var(--c);
